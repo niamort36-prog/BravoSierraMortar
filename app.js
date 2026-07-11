@@ -6,7 +6,7 @@
 var mortars = [{ name: "81mm LLR", v0: 250 }, { name: "120mm RT", v0: 320 }];
 var shells  = [{ name: "HE", w: 4.2, disp: 1.0, tnt: 1.0 }, { name: "SMK", w: 3.8, disp: 1.5, tnt: 0.5 }];
 var wData   = { s: 5, d: 45, t: 15 };
-var settings = { revealEnemy: false };
+var settings = { revealEnemy: false, counterBattery: false, decalMax: 30, decalTtl: 0 };
 var teams = { blue: { pos: null, marker: null, lastShot: null }, red: { pos: null, marker: null, lastShot: null } };
 var currentSeed = null;
 var myIdentity = null;
@@ -14,8 +14,12 @@ var isOnlineGame = false;
 const g = 9.81;
 
 var allShots = {};    // clé -> données du tir
-var shotRender = {};  // clé -> { layers, raf, timeout, done }
+var shotRender = {};  // clé -> { layers, raf, iv, timeout, sfx, done }
 var localShotSeq = 0;
+var cbZones = { blue: null, red: null };   // zones de contre-batterie
+var aimData = { blue: null, red: null };   // visées en cours (vue organisateur)
+var aimLayers = { blue: [], red: [] };
+var aimTimers = {};
 
 var imgOv = null, ancTL = null, ancBR = null, ancC = null;
 var toolMarker = null, toolImageSrc = null;
@@ -30,6 +34,16 @@ function teamColor(t) { return t === 'blue' ? '#54c8ff' : '#ff7a5c'; }
 function isMobile() { return window.innerWidth <= 768; }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function fmtLatLng(p) { return p ? p.lat.toFixed(5) + ", " + p.lng.toFixed(5) : "--"; }
+function isOrganizer() { return myIdentity && (myIdentity.role === 'admin' || myIdentity.role === 'obs'); }
+
+/* Lien GPS : geo: sur mobile (ouvre l'appli GPS au choix), Google Maps sur PC */
+function gpsUrl(lat, lng) {
+    const c = lat.toFixed(6) + ',' + lng.toFixed(6);
+    if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
+        return 'geo:' + c + '?q=' + c + '(Impact%20BSM)';
+    }
+    return 'https://maps.google.com/?q=' + c;
+}
 
 /* ─────────── Toasts ─────────── */
 function toast(msg, type) {
@@ -40,6 +54,183 @@ function toast(msg, type) {
     el.textContent = msg;
     zone.appendChild(el);
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 350); }, 3200);
+}
+
+/* ═══════════════════ EFFETS SONORES ═══════════════════ */
+/* Synthèse Web Audio : aucun fichier nécessaire, fonctionne hors-ligne. */
+
+const SFX = {
+    ctx: null,
+    enabled: localStorage.getItem('bsm-sound') !== '0',
+
+    /* Volumes maîtres — ajustez ici (0 à 1) */
+    vol: { fire: 0.9, whistle: 0.03, explode: 1.0 },
+
+    ensure() {
+        if (!this.enabled) return null;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        if (!this.ctx) { try { this.ctx = new AC(); } catch (e) { return null; } }
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        return this.ctx;
+    },
+
+    noise(ctx, dur) {
+        const n = Math.ceil(ctx.sampleRate * dur);
+        const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+        return buf;
+    },
+
+    /* Départ du coup : « plonk » sec de tube de mortier —
+       claquement bref + résonance métallique du tube + souffle court */
+    fire() {
+        const ctx = this.ensure(); if (!ctx) return;
+        const t = ctx.currentTime;
+        const v = this.vol.fire;
+        // 1) Claquement initial (transitoire très sec)
+        const crack = ctx.createBufferSource(); crack.buffer = this.noise(ctx, 0.1);
+        const cf = ctx.createBiquadFilter(); cf.type = 'bandpass';
+        cf.frequency.value = 1300; cf.Q.value = 0.8;
+        const cg = ctx.createGain();
+        cg.gain.setValueAtTime(0.9 * v, t); cg.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+        crack.connect(cf); cf.connect(cg); cg.connect(ctx.destination);
+        crack.start(t); crack.stop(t + 0.12);
+        // 2) Résonance du tube (le « plonk » caractéristique)
+        const o = ctx.createOscillator(); o.type = 'sine';
+        o.frequency.setValueAtTime(170, t); o.frequency.exponentialRampToValueAtTime(65, t + 0.3);
+        const og = ctx.createGain();
+        og.gain.setValueAtTime(0.9 * v, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+        o.connect(og); og.connect(ctx.destination);
+        o.start(t); o.stop(t + 0.5);
+        // Harmonique métallique discrète
+        const h = ctx.createOscillator(); h.type = 'triangle';
+        h.frequency.setValueAtTime(340, t); h.frequency.exponentialRampToValueAtTime(150, t + 0.2);
+        const hg = ctx.createGain();
+        hg.gain.setValueAtTime(0.22 * v, t); hg.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+        h.connect(hg); hg.connect(ctx.destination);
+        h.start(t); h.stop(t + 0.25);
+        // 3) Souffle bref
+        const puff = ctx.createBufferSource(); puff.buffer = this.noise(ctx, 0.35);
+        const pf = ctx.createBiquadFilter(); pf.type = 'lowpass';
+        pf.frequency.setValueAtTime(750, t); pf.frequency.exponentialRampToValueAtTime(130, t + 0.3);
+        const pg = ctx.createGain();
+        pg.gain.setValueAtTime(0.4 * v, t); pg.gain.exponentialRampToValueAtTime(0.001, t + 0.33);
+        puff.connect(pf); pf.connect(pg); pg.connect(ctx.destination);
+        puff.start(t); puff.stop(t + 0.4);
+    },
+
+    /* Sifflement de l'obus : glissando descendant + vibrato, programmé
+       pour se terminer exactement à l'impact. Renvoie une poignée d'arrêt. */
+    whistle(delayS, durS) {
+        const ctx = this.ensure(); if (!ctx) return null;
+        const t0 = ctx.currentTime + Math.max(0, delayS);
+        const o = ctx.createOscillator(); o.type = 'sine';
+        o.frequency.setValueAtTime(1500, t0);
+        o.frequency.exponentialRampToValueAtTime(320, t0 + durS);
+        const lfo = ctx.createOscillator(); lfo.frequency.value = 9;
+        const lg = ctx.createGain(); lg.gain.value = 25;
+        lfo.connect(lg); lg.connect(o.frequency);
+        const vw = this.vol.whistle;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(vw, t0 + durS * 0.5);
+        g.gain.setValueAtTime(vw, t0 + durS * 0.9);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + durS);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(t0); o.stop(t0 + durS + 0.05);
+        lfo.start(t0); lfo.stop(t0 + durS + 0.05);
+        return { stop() { try { o.stop(); lfo.stop(); g.disconnect(); } catch (e) {} } };
+    },
+
+    /* Explosion : crack initial très sec, puis souffle qui s'assombrit,
+       sub-basse et grondement d'écho — ampleur selon TNT */
+    explode(tnt) {
+        const ctx = this.ensure(); if (!ctx) return;
+        const t = ctx.currentTime;
+        const k = Math.min(1.0, 0.55 + (parseFloat(tnt) || 1) * 0.25) * this.vol.explode;
+        // 1) Crack initial (la « claque » de la détonation)
+        const cr = ctx.createBufferSource(); cr.buffer = this.noise(ctx, 0.09);
+        const crf = ctx.createBiquadFilter(); crf.type = 'lowpass'; crf.frequency.value = 5200;
+        const crg = ctx.createGain();
+        crg.gain.setValueAtTime(1.0 * k, t); crg.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+        cr.connect(crf); crf.connect(crg); crg.connect(ctx.destination);
+        cr.start(t); cr.stop(t + 0.1);
+        // 2) Corps du souffle, qui s'assombrit en s'éloignant
+        const src = ctx.createBufferSource(); src.buffer = this.noise(ctx, 2.2);
+        const f = ctx.createBiquadFilter(); f.type = 'lowpass';
+        f.frequency.setValueAtTime(1800, t); f.frequency.exponentialRampToValueAtTime(45, t + 1.8);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.85 * k, t); g.gain.exponentialRampToValueAtTime(0.001, t + 2.0);
+        src.connect(f); f.connect(g); g.connect(ctx.destination);
+        src.start(t); src.stop(t + 2.2);
+        // 3) Sub-basse (onde de choc)
+        const o = ctx.createOscillator(); o.type = 'sine';
+        o.frequency.setValueAtTime(60, t); o.frequency.exponentialRampToValueAtTime(24, t + 1.1);
+        const g2 = ctx.createGain();
+        g2.gain.setValueAtTime(0.9 * k, t); g2.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
+        o.connect(g2); g2.connect(ctx.destination);
+        o.start(t); o.stop(t + 1.3);
+        // 4) Grondement d'écho retardé (réverbération du terrain)
+        const ec = ctx.createBufferSource(); ec.buffer = this.noise(ctx, 1.5);
+        const ef = ctx.createBiquadFilter(); ef.type = 'lowpass';
+        ef.frequency.setValueAtTime(300, t + 0.3); ef.frequency.exponentialRampToValueAtTime(55, t + 1.7);
+        const eg = ctx.createGain();
+        eg.gain.setValueAtTime(0.0001, t + 0.3);
+        eg.gain.exponentialRampToValueAtTime(0.28 * k, t + 0.55);
+        eg.gain.exponentialRampToValueAtTime(0.001, t + 1.8);
+        ec.connect(ef); ef.connect(eg); eg.connect(ctx.destination);
+        ec.start(t + 0.3); ec.stop(t + 1.9);
+    }
+};
+
+/* Les navigateurs exigent un geste utilisateur pour démarrer l'audio */
+document.addEventListener('pointerdown', () => SFX.ensure(), { once: true });
+
+function toggleSound(on) {
+    SFX.enabled = !!on;
+    localStorage.setItem('bsm-sound', on ? '1' : '0');
+    if (on) SFX.ensure();
+    toast(on ? "🔊 Effets sonores activés" : "🔇 Effets sonores coupés");
+}
+
+/* ═══════════ NOTIFICATIONS DE TIR (organisateurs) ═══════════ */
+/* L'organisateur sur le terrain reçoit une alerte au départ de chaque tir,
+   avec le temps de vol et un lien GPS vers le point d'impact. */
+
+function initNotifications() {
+    if (!isOrganizer()) return;
+    if (!('Notification' in window)) return;
+    if (Notification.permission === 'default') {
+        Notification.requestPermission().then(p => {
+            if (p === 'granted') toast("🔔 Notifications de tir activées", "ok");
+        }).catch(() => {});
+    }
+}
+
+function notifyShot(shot) {
+    if (!isOrganizer()) return;
+    if (shot.by && myIdentity && shot.by === myIdentity.name) return;   // pas pour son propre tir
+    const lat = shot.end.lat, lng = shot.end.lng;
+    const mapsUrl = 'https://maps.google.com/?q=' + lat.toFixed(6) + ',' + lng.toFixed(6);
+    const title = '🔥 TIR ' + TEAM_LABEL[shot.role] + ' — impact dans ' + Math.round(shot.time || 0) + ' s';
+    const body = 'Impact : ' + lat.toFixed(5) + ', ' + lng.toFixed(5) + '\nToucher pour ouvrir dans le GPS';
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const opts = {
+        body: body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
+        vibrate: [200, 100, 200], tag: 'bsm-' + (shot.firedAt || Date.now()),
+        data: { url: mapsUrl }
+    };
+    const fallback = () => {
+        try { const n = new Notification(title, opts); n.onclick = () => window.open(mapsUrl, '_blank'); } catch (e) {}
+    };
+    if (navigator.serviceWorker) {
+        navigator.serviceWorker.getRegistration()
+            .then(reg => { if (reg && reg.showNotification) reg.showNotification(title, opts); else fallback(); })
+            .catch(fallback);
+    } else fallback();
 }
 
 /* ═══════════════════ LOBBY ═══════════════════ */
@@ -152,6 +343,10 @@ function enterGame(seed, pseudo, role, online) {
         updateLists();
         updateWindUI();
         renderSessionInfo();
+        const sc = document.getElementById('enable-sound');
+        if (sc) sc.checked = SFX.enabled;
+        initNotifications();
+        renderAimZones();
         if (!isMobile()) {
             [["fire-panel", "header-fire"], ["tools-panel", "header-tools"], ["players-panel", "header-pl"],
              ["logs-panel", "header-log"], ["settings-modal", "header-set"], ["data-modal", "header-data"],
@@ -271,7 +466,98 @@ function applyVisibility() {
     renderTeamMarker('blue');
     renderTeamMarker('red');
     Object.keys(allShots).forEach(renderShot);
+    updateCBZones();
 }
+
+/* ═══════════ VISÉE EN TEMPS RÉEL (vue organisateur) ═══════════ */
+/* Quand une équipe règle son tir (azimut, hausse, arme, position),
+   le point visé est calculé côté tireur et synchronisé : les
+   organisateurs (admin + observateurs) le voient en permanence,
+   avec la zone de dispersion attendue. Les équipes, elles, ne le
+   voient pas — viser reste leur travail. */
+
+function computeAim(t) {
+    const pos = teams[t].pos;
+    if (!pos) return null;
+    const m = mortars[+document.getElementById(t + '-mortar').value];
+    const s = shells[+document.getElementById(t + '-shell').value];
+    if (!m || !s) return null;
+    const v0 = parseFloat(m.v0);
+    const az = parseFloat(document.getElementById(t + '-az').value);
+    const el = parseFloat(document.getElementById(t + '-el').value);
+    if (!(v0 > 0) || isNaN(az) || isNaN(el) || el <= 0 || el >= 90) return null;
+
+    const rad = el * Math.PI / 180;
+    const weatherOn = document.getElementById('enable-weather').checked;
+    const tf = weatherOn ? (1 + ((wData.t - 15) * 0.001)) : 1;
+    const dist = ((v0 * v0 * Math.sin(2 * rad)) / g) * tf;
+    const time = (2 * v0 * Math.sin(rad)) / g;
+    let imp = getDest(pos, ((az % 360) + 360) % 360, dist);
+    if (weatherOn) {
+        const drift = wData.s * time * (3.0 / (parseFloat(s.w) || 3));
+        if (drift > 0) imp = getDest(imp, (wData.d + 180) % 360, drift);
+    }
+    const dispOn = document.getElementById('enable-dispersion').checked;
+    const ring = (dispOn ? dist * 0.013 * (parseFloat(s.disp) || 1.0) : 0) + (parseFloat(s.tnt) || 1.0) * 20;
+    return {
+        lat: imp.lat, lng: imp.lng,
+        dist: Math.round(dist), time: Math.round(time * 10) / 10,
+        ring: Math.round(ring), az: az, el: el,
+        by: myIdentity ? myIdentity.name : '', updatedAt: Date.now()
+    };
+}
+
+function sendAimUpdate(t) {
+    if (!myIdentity || !canControl(t)) return;
+    const aim = computeAim(t);   // null si position/paramètres incomplets → efface la visée
+    if (isOnlineGame && window.BSMNet) window.BSMNet.sendAim(t, aim);
+    else { aimData[t] = aim; renderAimZones(); }
+}
+
+function queueAim(t) {
+    clearTimeout(aimTimers[t]);
+    aimTimers[t] = setTimeout(() => sendAimUpdate(t), 350);
+}
+
+function refreshOwnAims() {
+    ['blue', 'red'].forEach(t => { if (myIdentity && canControl(t)) queueAim(t); });
+}
+
+function renderAimZones() {
+    if (!map) return;
+    ['blue', 'red'].forEach(t => {
+        aimLayers[t].forEach(l => { try { map.removeLayer(l); } catch (e) {} });
+        aimLayers[t] = [];
+        if (!isOrganizer()) return;
+        const a = aimData ? aimData[t] : null;
+        if (!a || a.lat === undefined) return;
+        const c = teamColor(t);
+        const ring = L.circle([a.lat, a.lng], {
+            radius: a.ring || 20, color: c, weight: 1.5, dashArray: '4,6',
+            fillColor: c, fillOpacity: 0.06, pane: 'superPane'
+        }).addTo(map).bindTooltip(
+            '🎯 Visée ' + TEAM_LABEL[t] + ' · ' + (a.dist || '?') + ' m · TdV ' + (a.time || '?') + ' s',
+            { permanent: true, direction: 'top', className: 'cb-tooltip cb-' + t }
+        );
+        const mk = L.marker([a.lat, a.lng], {
+            icon: L.divIcon({ className: 'aim-wrap', iconSize: [34, 34], iconAnchor: [17, 17], html: '<div class="aim-x" style="color:' + c + '">⌖</div>' }),
+            interactive: false, pane: 'superPane'
+        }).addTo(map);
+        aimLayers[t] = [ring, mk];
+    });
+}
+
+/* Toute modification des paramètres de tir met à jour la visée */
+['blue', 'red'].forEach(t => {
+    ['-az', '-el'].forEach(sfx => {
+        const el = document.getElementById(t + sfx);
+        if (el) el.addEventListener('input', () => queueAim(t));
+    });
+    ['-mortar', '-shell'].forEach(sfx => {
+        const el = document.getElementById(t + sfx);
+        if (el) el.addEventListener('change', () => queueAim(t));
+    });
+});
 
 /* ═══════════════ POSITIONS DES MORTIERS ═══════════════ */
 
@@ -287,6 +573,7 @@ function setPos(t) {
         updatePosDisplay(t);
         document.getElementById('map').style.cursor = "";
         if (isOnlineGame && window.BSMNet) window.BSMNet.sendPos(t, pos);
+        sendAimUpdate(t);
         toast("Mortier " + TEAM_LABEL[t] + " en position", "ok");
     });
 }
@@ -375,6 +662,9 @@ function fire(t) {
     document.getElementById(t + '-imp-lng').innerText = imp.lng.toFixed(5);
     document.getElementById(t + '-res-dist').innerText = Math.round(fd) + " m";
     document.getElementById(t + '-res-time').innerText = time.toFixed(1) + " s";
+    const gl = document.getElementById(t + '-gps');
+    if (gl) { gl.href = gpsUrl(imp.lat, imp.lng); gl.style.display = 'block'; }
+    sendAimUpdate(t);
 
     if (isOnlineGame && window.BSMNet) {
         window.BSMNet.sendShot(shot);   // l'écouteur réseau déclenchera l'animation
@@ -399,11 +689,15 @@ function ingestShot(key, shot) {
     if (!shot || !shot.start || !shot.end) return;
     allShots[key] = shot;
     renderShot(key);
+    enforceShotLimits();
+    // Alerte organisateur pour les tirs qui viennent de partir (pas l'historique)
+    if (shot.firedAt && Date.now() - shot.firedAt < (shot.time || 0) * 1000) notifyShot(shot);
 }
 
 function removeShotByKey(key) {
     disposeShot(key);
     delete allShots[key];
+    updateCBZones();
 }
 
 function disposeShot(key) {
@@ -413,6 +707,7 @@ function disposeShot(key) {
     if (rec.raf) cancelAnimationFrame(rec.raf);
     if (rec.iv) clearInterval(rec.iv);
     if (rec.timeout) clearTimeout(rec.timeout);
+    if (rec.sfx) { try { rec.sfx.stop(); } catch (e) {} }
     rec.layers.forEach(l => { try { map.removeLayer(l); } catch (e) {} });
     delete shotRender[key];
 }
@@ -420,6 +715,7 @@ function disposeShot(key) {
 function clearAllShots() {
     Object.keys(shotRender).forEach(disposeShot);
     allShots = {};
+    updateCBZones();
 }
 
 function renderShot(key) {
@@ -435,18 +731,134 @@ function renderShot(key) {
     }
 }
 
-/* Tir terminé : trajectoire (si visible) + zone d'impact */
+/* Tir terminé : trajectoire (si visible) + décalque de brûlure + zone d'impact */
 function drawStaticShot(key, s) {
     const c = teamColor(s.role);
     const layers = [];
     if (canSeeTeam(s.role)) {
         layers.push(L.polyline([s.start, s.end], { color: c, dashArray: '8,10', weight: 3, opacity: 0.75, pane: 'superPane' }).addTo(map));
     }
+    const decal = makeDecal(s);
+    if (decal) layers.push(decal);
     layers.push(L.circle(s.end, {
-        color: c, fillColor: c, fillOpacity: 0.35,
+        color: c, fillColor: c, fillOpacity: 0.12,
         radius: (s.tnt || 1.0) * 20, weight: 2, pane: 'superPane'
     }).addTo(map));
     shotRender[key] = { layers: layers, done: true };
+}
+
+/* Décalque de brûlure au sol : SVG généré, dimensionné en mètres
+   (il suit donc le zoom de la carte), rotation déterministe par tir. */
+function makeDecal(s) {
+    try {
+        const r = (s.tnt || 1.0) * 20 * 1.7;   // un peu plus large que la zone d'effet
+        const lat = s.end.lat, lng = s.end.lng;
+        const dLat = r / 111320;
+        const dLng = r / (111320 * Math.cos(lat * Math.PI / 180));
+        const bounds = [[lat - dLat, lng - dLng], [lat + dLat, lng + dLng]];
+        const rot = (s.firedAt || 0) % 360;
+        return L.imageOverlay(decalDataURI(rot), bounds, { opacity: 0.85, interactive: false, pane: 'superPane' }).addTo(map);
+    } catch (e) { return null; }
+}
+
+var _decalCache = {};
+function decalDataURI(rot) {
+    const cacheKey = Math.round(rot / 30);     // 12 variantes suffisent
+    if (_decalCache[cacheKey]) return _decalCache[cacheKey];
+    // Éclats irréguliers autour d'un cœur sombre
+    const lens = [46, 34, 42, 30, 47, 33, 40, 36, 44, 31, 38, 45];
+    let streaks = '';
+    for (let i = 0; i < lens.length; i++) {
+        const a = (i * 30 + rot * 0.5) * Math.PI / 180;
+        const L1 = lens[i], w = 3.4;
+        const x1 = 50 + Math.cos(a) * L1, y1 = 50 + Math.sin(a) * L1;
+        const px = 50 + Math.cos(a + Math.PI / 2) * w, py = 50 + Math.sin(a + Math.PI / 2) * w;
+        const qx = 50 + Math.cos(a - Math.PI / 2) * w, qy = 50 + Math.sin(a - Math.PI / 2) * w;
+        streaks += '<polygon points="' + px.toFixed(1) + ',' + py.toFixed(1) + ' ' + x1.toFixed(1) + ',' + y1.toFixed(1) + ' ' + qx.toFixed(1) + ',' + qy.toFixed(1) + '" fill="#050505" opacity="0.55"/>';
+    }
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        + '<defs><radialGradient id="c" cx="50%" cy="50%" r="50%">'
+        + '<stop offset="0%" stop-color="#000000" stop-opacity="0.95"/>'
+        + '<stop offset="35%" stop-color="#0a0a0a" stop-opacity="0.8"/>'
+        + '<stop offset="70%" stop-color="#141414" stop-opacity="0.35"/>'
+        + '<stop offset="100%" stop-color="#141414" stop-opacity="0"/>'
+        + '</radialGradient></defs>'
+        + '<g transform="rotate(' + (rot % 360) + ' 50 50)">'
+        + streaks
+        + '<circle cx="50" cy="50" r="34" fill="url(#c)"/>'
+        + '</g></svg>';
+    const uri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    _decalCache[cacheKey] = uri;
+    return uri;
+}
+
+/* Limites d'affichage des impacts (réglage admin) : nombre max + durée de vie.
+   Purement client, calculé depuis firedAt → identique pour tous, et
+   ré-affichable si l'admin élargit la limite. */
+function enforceShotLimits() {
+    const now = Date.now();
+    const finished = Object.keys(allShots).filter(k => {
+        const s = allShots[k];
+        return !s.firedAt || now - (s.firedAt || 0) >= (s.time || 0) * 1000 + 1500;
+    }).sort((a, b) => (allShots[b].firedAt || 0) - (allShots[a].firedAt || 0));
+
+    finished.forEach((k, idx) => {
+        const s = allShots[k];
+        const expired = settings.decalTtl > 0 && s.firedAt && (now - s.firedAt > settings.decalTtl * 60000);
+        const overMax = settings.decalMax > 0 && idx >= settings.decalMax;
+        const shouldShow = !expired && !overMax;
+        const isShown = !!shotRender[k];
+        if (shouldShow && !isShown) drawStaticShot(k, s);
+        else if (!shouldShow && isShown) disposeShot(k);
+    });
+    updateCBZones();
+}
+setInterval(enforceShotLimits, 10000);
+
+/* ═══════════ CONTRE-BATTERIE ═══════════ */
+/* Si l'admin l'active : quand un mortier qu'on ne voit pas tire, une zone
+   estimée de départ apparaît. Plus il tire du même endroit, plus elle se
+   resserre. Bruit déterministe (basé sur firedAt) → identique chez tous. */
+
+function distM(a, b) {
+    return map ? map.distance(L.latLng(a.lat, a.lng), L.latLng(b.lat, b.lng)) : 1e9;
+}
+
+function updateCBZones() {
+    if (!map) return;
+    ['blue', 'red'].forEach(t => {
+        if (cbZones[t]) { try { map.removeLayer(cbZones[t]); } catch (e) {} cbZones[t] = null; }
+        if (!settings.counterBattery) return;
+        if (canSeeTeam(t)) return;    // inutile si le mortier est déjà visible
+
+        const shots = Object.values(allShots)
+            .filter(s => s.role === t && s.start && s.firedAt)
+            .sort((a, b) => b.firedAt - a.firedAt);
+        if (!shots.length) return;
+
+        // Tirs consécutifs depuis la même position (≤ 40 m) → estimation affinée
+        const latest = shots[0];
+        let n = 0;
+        for (const s of shots) {
+            if (distM(s.start, latest.start) <= 40) n++;
+            else break;
+        }
+        const radius = Math.max(40, 300 / Math.sqrt(n));
+
+        // Centre estimé décalé de façon déterministe (la vraie position reste dans la zone)
+        const seed = latest.firedAt;
+        const bearing = seed % 360;
+        const off = ((Math.floor(seed / 7) % 100) / 100) * radius * 0.45;
+        const center = getDest(latest.start, bearing, off);
+
+        cbZones[t] = L.circle(center, {
+            radius: radius, color: teamColor(t), dashArray: '6,8', weight: 2,
+            fillColor: teamColor(t), fillOpacity: 0.07, pane: 'superPane'
+        }).addTo(map).bindTooltip(
+            '📡 Départ de tirs ' + TEAM_LABEL[t] + ' — zone estimée (' + n + ' tir' + (n > 1 ? 's' : '') + ')',
+            { permanent: true, direction: 'top', className: 'cb-tooltip cb-' + t }
+        );
+    });
 }
 
 /* Tir en vol : projectile animé en temps réel (durée = temps de vol simulé).
@@ -467,9 +879,18 @@ function animateShot(key, s, elapsed0) {
         layers.push(trace, proj);
     }
 
-    const rec = shotRender[key] = { layers: layers, raf: null, iv: null, timeout: null, done: false };
+    const rec = shotRender[key] = { layers: layers, raf: null, iv: null, timeout: null, sfx: null, done: false };
     const t0 = performance.now() - elapsed0;
     const tdvSpan = canControl(s.role) ? document.getElementById(s.role + '-res-time') : null;
+
+    // Sons : départ du coup (si le tir vient de partir) puis sifflement
+    // de chute programmé pour se terminer exactement à l'impact.
+    if (elapsed0 < 1200) SFX.fire();
+    const remainS = (dur - elapsed0) / 1000;
+    if (remainS > 1.6) {
+        const wDur = Math.min(8, Math.max(0.8, remainS * 0.6));
+        rec.sfx = SFX.whistle(remainS - wDur, wDur);
+    }
 
     function progress() { return Math.min((performance.now() - t0) / dur, 1); }
 
@@ -480,6 +901,7 @@ function animateShot(key, s, elapsed0) {
         if (rec.iv) clearInterval(rec.iv);
         if (proj) { try { map.removeLayer(proj); } catch (e) {} }
         explodeAt(s);
+        if (navigator.vibrate) navigator.vibrate(300);
         if (tdvSpan) tdvSpan.innerText = s.time.toFixed(1) + " s";
         rec.timeout = setTimeout(() => {
             if (allShots[key]) { disposeShot(key); drawStaticShot(key, s); }
@@ -515,8 +937,9 @@ function animateShot(key, s, elapsed0) {
     rec.iv = setInterval(() => { if (progress() >= 1) finalize(); }, 500);
 }
 
-/* Explosion : visible par tout le monde (flash + onde de choc) */
+/* Explosion : visible et audible par tout le monde (flash + onde de choc) */
 function explodeAt(s) {
+    SFX.explode(s.tnt);
     const px = Math.max(50, Math.min(140, 50 + (s.tnt || 1) * 40));
     const icon = L.divIcon({
         className: 'boom', iconSize: [px, px], iconAnchor: [px / 2, px / 2],
@@ -558,7 +981,7 @@ function updateWindUI() {
 
 function pushWeather(nd) {
     if (isOnlineGame && window.BSMNet) window.BSMNet.updateWeather(nd);
-    else { wData = nd; updateWindUI(); }
+    else { wData = nd; updateWindUI(); refreshOwnAims(); }
 }
 
 function fetchWeather() {
@@ -593,8 +1016,8 @@ function updateSettings(key, val) {
 
 /* Application locale d'un réglage (direct ou reçu du réseau) */
 function applySetting(key, val) {
-    if (key === 'weather') { const cb = document.getElementById('enable-weather'); if (cb) cb.checked = !!val; }
-    if (key === 'dispersion') { const cb = document.getElementById('enable-dispersion'); if (cb) cb.checked = !!val; }
+    if (key === 'weather') { const cb = document.getElementById('enable-weather'); if (cb) cb.checked = !!val; refreshOwnAims(); }
+    if (key === 'dispersion') { const cb = document.getElementById('enable-dispersion'); if (cb) cb.checked = !!val; refreshOwnAims(); }
     if (key === 'revealEnemy') {
         settings.revealEnemy = !!val;
         const cb = document.getElementById('enable-reveal'); if (cb) cb.checked = !!val;
@@ -602,6 +1025,25 @@ function applySetting(key, val) {
         if (myIdentity && myIdentity.role !== 'admin' && myIdentity.role !== 'obs') {
             toast(val ? "👁 L'admin a révélé les mortiers ennemis" : "Les mortiers ennemis sont de nouveau masqués", "warn");
         }
+    }
+    if (key === 'counterBattery') {
+        const was = settings.counterBattery;
+        settings.counterBattery = !!val;
+        const cb = document.getElementById('enable-cb'); if (cb) cb.checked = !!val;
+        updateCBZones();
+        if (was !== !!val && myIdentity && myIdentity.role !== 'admin' && myIdentity.role !== 'obs') {
+            toast(val ? "📡 Contre-batterie activée : les départs de tirs ennemis seront localisés" : "📡 Contre-batterie désactivée", "warn");
+        }
+    }
+    if (key === 'decalMax') {
+        settings.decalMax = Math.max(0, parseInt(val) || 0);
+        const el = document.getElementById('set-decal-max'); if (el) el.value = settings.decalMax;
+        enforceShotLimits();
+    }
+    if (key === 'decalTtl') {
+        settings.decalTtl = Math.max(0, parseFloat(val) || 0);
+        const el = document.getElementById('set-decal-ttl'); if (el) el.value = settings.decalTtl;
+        enforceShotLimits();
     }
 }
 

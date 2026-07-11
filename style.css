@@ -440,6 +440,44 @@ button.input-red  { color: var(--red); }
 @keyframes boomCore  { 0% { transform: scale(.2); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
 @keyframes boomRing  { 0% { transform: scale(.1); opacity: 1; } 100% { transform: scale(1.8); opacity: 0; } }
 
+/* Visée en temps réel (vue organisateur) */
+.aim-wrap { pointer-events: none; }
+.aim-x {
+    font-size: 30px; line-height: 34px; text-align: center; font-weight: 700;
+    text-shadow: 0 0 6px #000, 0 0 2px #000;
+    animation: aimPulse 2s ease-in-out infinite;
+}
+@keyframes aimPulse { 0%, 100% { opacity: .95; } 50% { opacity: .4; } }
+
+/* Liens GPS */
+.gps-link {
+    display: none; margin-top: 8px; text-align: center;
+    font-family: var(--font-head); font-weight: 600; font-size: 11px;
+    letter-spacing: 1px; text-transform: uppercase;
+    color: var(--accent); background: rgba(155, 225, 93, .06);
+    border: 1px solid var(--accent-dim); border-radius: 8px;
+    padding: 8px; text-decoration: none;
+}
+.gps-link:active { transform: scale(.98); }
+.gps-mini {
+    color: var(--accent); font-size: 10px; text-decoration: none;
+    border: 1px solid var(--accent-dim); border-radius: 4px;
+    padding: 0 5px; margin-left: 5px; white-space: nowrap;
+}
+
+/* Zone de contre-batterie */
+.cb-tooltip {
+    background: rgba(10, 14, 10, 0.85) !important;
+    border: 1px dashed var(--line) !important;
+    color: var(--ink) !important;
+    font-family: var(--font-mono); font-size: 10px;
+    border-radius: 6px; padding: 2px 7px;
+    box-shadow: none !important;
+}
+.cb-tooltip::before { display: none; }
+.cb-tooltip.cb-blue { color: var(--blue) !important; border-color: var(--blue-line) !important; }
+.cb-tooltip.cb-red { color: var(--red) !important; border-color: var(--red-line) !important; }
+
 /* Outils carte */
 .anchor-icon { background: var(--yellow); border: 1px solid #000; cursor: nwse-resize; border-radius: 2px; }
 .center-handle-icon { background: #888; border: 2px solid #fff; border-radius: 50%; cursor: move; opacity: .85; }

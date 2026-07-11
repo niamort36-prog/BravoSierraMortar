@@ -43,13 +43,18 @@ try {
             if (!db || !currentSeed) return;
             push(ref(db, `${currentSeed}/shots`), shot);
             const msg = `${shot.by} · Az:${shot.az}° El:${shot.el}° → [${shot.end.lat.toFixed(4)}, ${shot.end.lng.toFixed(4)}] · ${shot.dist}m · TdV:${shot.time}s`;
-            push(ref(db, `${currentSeed}/logs`), { team: shot.role, action: "TIR → IMPACT", details: msg, timestamp: Date.now() });
+            push(ref(db, `${currentSeed}/logs`), { team: shot.role, action: "TIR → IMPACT", details: msg, lat: shot.end.lat, lng: shot.end.lng, timestamp: Date.now() });
         },
 
         sendPos(t, pos) {
             if (!db || !currentSeed) return;
             set(ref(db, `${currentSeed}/positions/${t}`), { lat: pos.lat, lng: pos.lng });
-            push(ref(db, `${currentSeed}/logs`), { team: t, action: "POS. MORTIER", details: `Nouvelle position : [${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)}]`, timestamp: Date.now() });
+            push(ref(db, `${currentSeed}/logs`), { team: t, action: "POS. MORTIER", details: `Nouvelle position : [${pos.lat.toFixed(4)}, ${pos.lng.toFixed(4)}]`, lat: pos.lat, lng: pos.lng, timestamp: Date.now() });
+        },
+
+        sendAim(t, aim) {
+            if (!db || !currentSeed) return;
+            set(ref(db, `${currentSeed}/aim/${t}`), aim);   // null → efface la visée
         },
 
         addArsenal(type, obj) {
@@ -119,14 +124,18 @@ function startNetwork(seed) {
         const c = document.getElementById('logs-container');
         if (!c) return;
         const entries = [];
-        if (snap.exists()) snap.forEach(l => entries.push(l.val()));
-        entries.sort((a, b) => b.timestamp - a.timestamp);
+        if (snap.exists()) snap.forEach(l => { const v = l.val(); if (v && typeof v === 'object') entries.push(v); });
+        entries.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
         c.innerHTML = entries.map(log => {
-            const d = new Date(log.timestamp);
-            const ts = d.getHours().toString().padStart(2, '0') + ":" + d.getMinutes().toString().padStart(2, '0');
-            const team = String(log.team || '');
-            const cc = team === 'blue' ? 'log-blue' : (team === 'red' ? 'log-red' : '');
-            return '<div class="log-entry"><span class="log-time">[' + ts + ']</span> <span class="' + cc + '">[' + esc(team.toUpperCase()) + ']</span> <strong>' + esc(log.action) + '</strong><br><span class="log-details">' + esc(log.details) + '</span></div>';
+            try {
+                const d = new Date(log.timestamp || 0);
+                const ts = d.getHours().toString().padStart(2, '0') + ":" + d.getMinutes().toString().padStart(2, '0');
+                const team = String(log.team || '');
+                const cc = team === 'blue' ? 'log-blue' : (team === 'red' ? 'log-red' : '');
+                const gps = (typeof log.lat === 'number' && typeof log.lng === 'number')
+                    ? ' <a class="gps-mini" target="_blank" rel="noopener" href="' + gpsUrl(log.lat, log.lng) + '">🧭 GPS</a>' : '';
+                return '<div class="log-entry"><span class="log-time">[' + ts + ']</span> <span class="' + cc + '">[' + esc(team.toUpperCase()) + ']</span> <strong>' + esc(log.action) + '</strong><br><span class="log-details">' + esc(log.details) + '</span>' + gps + '</div>';
+            } catch (e) { return ''; }
         }).join('') || '<div class="hint" style="padding:8px;">En attente de transmissions…</div>';
     });
 
@@ -142,13 +151,23 @@ function startNetwork(seed) {
         updateLists();
     });
 
+    /* Visées en cours — affichées chez les organisateurs */
+    onValue(ref(db, `${seed}/aim`), (snap) => {
+        const d = snap.val() || {};
+        aimData = { blue: d.blue || null, red: d.red || null };
+        renderAimZones();
+    });
+
     /* Réglages globaux */
     onValue(ref(db, `${seed}/settings`), (snap) => {
         if (!snap.exists()) return;
         const s = snap.val();
-        if (s.weatherData) { wData = s.weatherData; updateWindUI(); }
+        if (s.weatherData) { wData = s.weatherData; updateWindUI(); refreshOwnAims(); }
         if (s.weather !== undefined) applySetting('weather', s.weather);
         if (s.dispersion !== undefined) applySetting('dispersion', s.dispersion);
         if (s.revealEnemy !== undefined) applySetting('revealEnemy', s.revealEnemy);
+        if (s.counterBattery !== undefined) applySetting('counterBattery', s.counterBattery);
+        if (s.decalMax !== undefined) applySetting('decalMax', s.decalMax);
+        if (s.decalTtl !== undefined) applySetting('decalTtl', s.decalTtl);
     });
 }

@@ -1,7 +1,7 @@
 /* B.S.M. — Service worker : cache de l'app shell pour l'installation PWA.
    Incrémenter CACHE_NAME à chaque mise à jour des fichiers de l'appli. */
 
-const CACHE_NAME = 'bsm-v42';
+const CACHE_NAME = 'bsm-v45';
 const APP_SHELL = [
     './',
     './index.html',
@@ -33,6 +33,13 @@ self.addEventListener('activate', (e) => {
             .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
             .then(() => self.clients.claim())
     );
+});
+
+/* Clic sur une notification de tir → ouvre le point d'impact dans le GPS */
+self.addEventListener('notificationclick', (e) => {
+    e.notification.close();
+    const url = e.notification.data && e.notification.data.url;
+    if (url) e.waitUntil(clients.openWindow(url));
 });
 
 /* Même origine : réseau d'abord (pour récupérer les mises à jour GitHub Pages),

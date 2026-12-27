@@ -93,7 +93,7 @@ const Kestrel = (function () {
 
     let cfg = load();
     let svg = null, lcd = null, sr = null, spin = null, drag = null;
-    let on = true, splashUntil = 0;
+    let on = false, splashUntil = 0;   // éteint à la première ouverture
     let lightOn = false, lightAt = 0, lastLightPress = 0, lastAct = Date.now();
     let live = null, windStamp = null;
     let wind = null, env = { lock: false }, capture = false;
@@ -936,7 +936,8 @@ const Kestrel = (function () {
         });
         /* Déplacement : on attrape l'appareil par tout ce qui n'est pas une touche */
         panel.addEventListener('pointerdown', ev => {
-            if (drag || ev.button > 0 || ev.target.closest('.kk')) return;
+            if (drag || ev.button > 0 || ev.target.closest('.kk, .k-full')) return;
+            if (panel.classList.contains('full') && window.matchMedia(PORTRAIT).matches) return;   // plein écran : il ne bouge pas
             const r = svg.getBoundingClientRect();
             drag = { id: ev.pointerId, dx: ev.clientX - r.left, dy: ev.clientY - r.top };
             try { panel.setPointerCapture(ev.pointerId); } catch (e) {}
@@ -948,6 +949,7 @@ const Kestrel = (function () {
             if (drag && ev.pointerId === drag.id) { drag = null; save(); }
         }));
         panel.addEventListener('keydown', ev => {
+            if (ev.target.closest('.k-full')) return;   // Entrée actionne ce bouton, pas la touche de l'appareil
             const step = ev.shiftKey && { ArrowUp: [0, -40], ArrowDown: [0, 40], ArrowLeft: [-40, 0], ArrowRight: [40, 0] }[ev.key];
             if (step) {
                 const r = svg.getBoundingClientRect();
@@ -963,6 +965,7 @@ const Kestrel = (function () {
             keyboard(k);
         });
         window.addEventListener('resize', fit);
+        window.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setFull(false); });   // geste « retour » d'Android
         setInterval(tick, 1000);
         if (navigator.getBattery) navigator.getBattery().then(b => { battLevel = Math.round(b.level * 100) + '%'; }).catch(() => {});
     }
@@ -972,12 +975,24 @@ const Kestrel = (function () {
         if (on) powerOff(); else powerOn();
     }
 
+    /* Plein écran, pour un téléphone tenu droit (ailleurs le CSS ignore la classe). Android masque aussi la barre du navigateur. */
+    const PORTRAIT = '(max-width: 768px) and (orientation: portrait)';
+    function setFull(want) {
+        const panel = document.getElementById('kestrel-panel'), root = document.documentElement;
+        if (panel.classList.contains('full') === want) return;
+        panel.classList.toggle('full', want);
+        document.getElementById('k-full').textContent = want ? 'Réduire' : 'Plein écran';
+        if (want && root.requestFullscreen) root.requestFullscreen().catch(() => {});
+        else if (!want && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        fit();
+    }
+
     /* Bouton « Matériel » : pose l'appareil sur la carte ou le retire. Sur téléphone, une fenêtre
        ouverte le recouvre : on la ferme d'abord. */
     function toggle() {
         const panel = document.getElementById('kestrel-panel');
         const covered = isMobile() && document.querySelector('.draggable-panel.open');
-        if (panel.classList.contains('open') && !covered) return closePanel('kestrel-panel');
+        if (panel.classList.contains('open') && !covered) { setFull(false); return closePanel('kestrel-panel'); }
         if (covered) closeAllPanels();
         openPanel('kestrel-panel');
         if (!svg) mount();
@@ -987,5 +1002,5 @@ const Kestrel = (function () {
         panel.focus({ preventScroll: true });
     }
 
-    return { toggle: toggle };
+    return { toggle: toggle, full: () => setFull(!document.getElementById('kestrel-panel').classList.contains('full')) };
 })();

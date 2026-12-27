@@ -53,4 +53,22 @@
     .kestrel { height: 440px; }
 }
 
+/* Plein écran : proposé seulement au téléphone tenu droit */
+.k-full { display: none; }
+@media (max-width: 768px) and (orientation: portrait) {
+    .k-full {
+        display: block; position: absolute; right: 0; bottom: 0; width: 58px; min-height: 48px; padding: 2px; pointer-events: auto;
+        background: var(--bg-map); color: #fff; text-shadow: var(--halo); border: 2px solid var(--line-map); border-radius: var(--radius);
+        font: 700 .7rem var(--font-nav); text-transform: uppercase; cursor: pointer;
+    }
+    /* Au-dessus des boutons de la carte, sous le cadre rouge du cessez-le-feu */
+    #kestrel-panel.full {
+        left: 0 !important; top: 0 !important; right: 0; bottom: 0 !important; z-index: 2100; pointer-events: auto;
+        padding: calc(56px + env(safe-area-inset-top)) 0 env(safe-area-inset-bottom); background: rgba(10, 15, 15, .65);
+    }
+    #kestrel-panel.full.open { display: flex; justify-content: center; align-items: flex-start; }
+    #kestrel-panel.full .kestrel { height: min(100dvh - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom), (100vw - 12px) * 592 / 312); }
+    #kestrel-panel.full .k-full { top: calc(8px + env(safe-area-inset-top)); bottom: auto; right: 8px; width: auto; min-height: 44px; padding: 0 14px; font-size: .85rem; }
+}
+
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

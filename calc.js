@@ -7,36 +7,65 @@
 
 const BSM_G = 9.81;
 
-function flight(v0, elDeg, shellW, windS, tempC, weatherOn) {
+/**
+ * @param {number} deltaAlt - Altitude cible - Altitude mortier (en mètres).
+ *                            Positif = cible plus haute, Négatif = cible plus basse.
+ */
+function flight(v0, elDeg, shellW, windS, tempC, weatherOn, deltaAlt = 0) {
     const rad = elDeg * Math.PI / 180;
     const tf = weatherOn ? 1 + (tempC - 15) * 0.001 : 1;
-    const time = 2 * v0 * Math.sin(rad) / BSM_G;
+    const vx = v0 * Math.cos(rad);
+    const vy = v0 * Math.sin(rad);
+    const hMax = (vy * vy) / (2 * BSM_G);
+
+    // Discriminant pour savoir si le projectile atteint l'altitude deltaAlt
+    const disc = vy * vy - 2 * BSM_G * deltaAlt;
+    if (disc < 0) {
+        return { dist: 0, time: 0, hMax: hMax, drift: 0 };
+    }
+
+    // Temps de vol jusqu'à l'impact à deltaAlt (branche descendante : signe +)
+    const time = (vy + Math.sqrt(disc)) / BSM_G;
+
     return {
-        dist: v0 * v0 * Math.sin(2 * rad) / BSM_G * tf,
+        dist: vx * time * tf,
         time: time,
-        hMax: Math.pow(v0 * Math.sin(rad), 2) / (2 * BSM_G),
+        hMax: hMax,
         drift: weatherOn ? windS * time * (3 / (shellW || 3)) : 0
     };
 }
 
-/* Solution de tir en angle haut (45–90°) : hausse et azimut qui amènent
-   l'impact (portée + dérive du vent) sur la cible. null = hors de portée. */
-function solveShot(v0, shellW, range, dofDeg, windS, windFromDeg, tempC, weatherOn) {
+/**
+ * Solution de tir en angle haut : hausse et azimut qui amènent
+ * l'impact (portée + dérive du vent) sur la cible. null = hors de portée.
+ * @param {number} deltaAlt - Altitude cible - Altitude mortier (en mètres).
+ */
+function solveShot(v0, shellW, range, dofDeg, windS, windFromDeg, tempC, weatherOn, deltaAlt = 0) {
     if (!(v0 > 0) || !(range > 0)) return null;
     const rd = Math.PI / 180;
     const tx = range * Math.sin(dofDeg * rd), ty = range * Math.cos(dofDeg * rd);
     const dx = Math.sin((windFromDeg + 180) * rd), dy = Math.cos((windFromDeg + 180) * rd);
     const tf = weatherOn ? 1 + (tempC - 15) * 0.001 : 1;
+    const v2 = v0 * v0;
+    const v4 = v2 * v2;
+
     let el = 90, ax = tx, ay = ty;
     for (let i = 0; i < 60; i++) {
-        const s = Math.hypot(ax, ay) * BSM_G / (v0 * v0 * tf);
-        if (s > 1) return null;
-        el = 90 - Math.asin(s) / (2 * rd);
-        const drift = flight(v0, el, shellW, windS, tempC, weatherOn).drift;
+        // Portée horizontale effective (divisée par tf pour rester cohérent avec flight)
+        const rEff = Math.hypot(ax, ay) / tf;
+        const disc = v4 - BSM_G * (BSM_G * rEff * rEff + 2 * deltaAlt * v2);
+        if (disc < 0) return null; // Hors de portée
+
+        // Angle haut (+)
+        const tanEl = (v2 + Math.sqrt(disc)) / (BSM_G * rEff);
+        el = Math.atan(tanEl) / rd;
+
+        const drift = flight(v0, el, shellW, windS, tempC, weatherOn, deltaAlt).drift;
         ax = (ax + tx - drift * dx) / 2;   // amorti : converge aussi près de la portée maxi
         ay = (ay + ty - drift * dy) / 2;
     }
-    const f = flight(v0, el, shellW, windS, tempC, weatherOn);
+
+    const f = flight(v0, el, shellW, windS, tempC, weatherOn, deltaAlt);
     const az = (Math.atan2(ax, ay) / rd + 360) % 360;
     return { el: el, az: az, corr: ((az - dofDeg + 540) % 360) - 180, time: f.time, drift: f.drift };
 }

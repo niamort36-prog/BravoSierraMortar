@@ -2,7 +2,7 @@
    B.S.M. — Matériel · Kestrel 5700 Elite (réplique jouable)
    Boutons et menus d'après le manuel du 5700. Les mesures viennent
    de la météo de la partie, la solution de tir de calc.js.
-   Utilise les globales d'app.js : wData, windNow, mortars, shells, teams, map.
+   Utilise les globales d'app.js : wData, windNow, gustMax, mortars, shells, teams, map.
    ════════════════════════════════════════════════════════════ */
 
 const Kestrel = (function () {
@@ -96,7 +96,7 @@ const Kestrel = (function () {
     let on = false, splashUntil = 0;   // éteint à la première ouverture
     let lightOn = false, lightAt = 0, lastLightPress = 0, lastAct = Date.now();
     let live = null, windStamp = null;
-    let wind = null, env = { lock: false }, capture = false;
+    let wind = null, env = { lock: false }, capture = null;   // capture : mesure continue du vent, ou null
     let stack = [newHome()], meas = 0, page = 0;
     let mma = {}, flashMsg = null, flashTimer = null, lastStore = 0, pick = null;
     let holdTimer = null, repeatTimer = null, battLevel = '100%';
@@ -139,15 +139,20 @@ const Kestrel = (function () {
     /* Capteurs : exactement la météo renseignée dans la partie, rafale en cours comprise. Quand elle change, les saisies
        vent du calculateur la suivent ; une saisie manuelle tient jusqu'au changement suivant. */
     function sense() {
+        const w = windNow();
         live = {
-            ws: windNow(), wd: +wData.d, t: +wData.t,
+            ws: w.s, wd: w.d, t: +wData.t,
             rh: wData.h != null ? +wData.h : 50, p: wData.p != null ? +wData.p : 1013.25
         };
         if (sensor.raw != null) live.hd = heading();
-        const stamp = wData.s + '|' + wData.d;   // le vent moyen : une rafale n'efface pas une saisie
-        if (stamp !== windStamp) { windStamp = stamp; wind = { wd: live.wd, ws1: +wData.s, ws2: +wData.s }; }
-        /* 0,15 tour/s par m/s ; au-delà de 3,5 tours/s l'hélice semblerait tourner à l'envers à 60 images/s */
-        const turns = Math.min(3.5, live.ws * 0.15);
+        // WS1 = vent moyen, WS2 = rafales ; une rafale qui passe n'efface pas une saisie
+        const stamp = wData.s + '|' + gustMax() + '|' + wData.d;
+        if (stamp !== windStamp) { windStamp = stamp; wind = { wd: live.wd, ws1: +wData.s, ws2: gustMax() }; if (capture) capture = gauge(); }
+        turn();
+    }
+    /* 0,15 tour/s par m/s ; au-delà de 3,5 tours/s l'hélice semblerait tourner à l'envers à 60 images/s */
+    function turn() {
+        const turns = Math.min(3.5, windNow().s * 0.15);
         if (spin && spin.playbackRate !== turns) spin.playbackRate = turns;
     }
     const envNow = () => env.lock ? env : live;
@@ -228,7 +233,11 @@ const Kestrel = (function () {
         return true;
     }
 
-    function applyCapture() { wind = { wd: live.wd, ws1: live.ws, ws2: live.ws }; }
+    /* Mesure du vent, un relevé par seconde : WS1 = moyenne, WS2 = plus forte rafale depuis le début, direction moyenne */
+    const gauge = () => ({ sum: 0, n: 0, max: 0, x: 0, y: 0 });
+    const feed = g => { g.sum += live.ws; g.n++; g.max = Math.max(g.max, live.ws); g.x += Math.sin(live.wd * Math.PI / 180); g.y += Math.cos(live.wd * Math.PI / 180); };
+    const gauged = g => ({ wd: (Math.atan2(g.x, g.y) * 180 / Math.PI + 360) % 360, ws1: g.sum / g.n, ws2: g.max });
+    function applyCapture() { feed(capture); wind = gauged(capture); }
 
     function adjWind(key, d, m) {
         if (key === 'wd') {
@@ -369,7 +378,7 @@ const Kestrel = (function () {
             task('Humidity Cal', () => note(['Humidity Cal', 'Calibration kit', 'required'])),
             task('Factory Restore', () => ask('Factory restore?', () => {
                 try { localStorage.removeItem(STORE); } catch (e) {}
-                cfg = load(); env = { lock: false }; capture = false; mma = {}; stack = [newHome()]; meas = 0; page = 0;
+                cfg = load(); env = { lock: false }; capture = null; mma = {}; stack = [newHome()]; meas = 0; page = 0;
                 flash('Restored');
             }))
         ],
@@ -528,14 +537,14 @@ const Kestrel = (function () {
                 if (!e.state) return text(81, 34, 'Point back of unit', 13, 'middle') + text(81, 52, 'into the wind', 13, 'middle') + footer(['enter', 'Start Capture']);
                 const u = ' ' + unitOf('wind');
                 return text(4, 14, 'WD', 14) + text(158, 14, clock(live.wd, target().dof), 14, 'end')
-                    + text(4, 34, 'WS1', 14) + text(158, 34, fmt('wind', live.ws) + u, 14, 'end')
-                    + text(4, 54, 'WS2', 14) + text(158, 54, fmt('wind', e.peak) + u, 14, 'end')
-                    + text(81, 75, e.n + ' s', 13, 'middle') + footer(['enter', 'End Capture']);
+                    + text(4, 34, 'WS1', 14) + text(158, 34, fmt('wind', gauged(e.g).ws1) + u, 14, 'end')
+                    + text(4, 54, 'WS2', 14) + text(158, 54, fmt('wind', e.g.max) + u, 14, 'end')
+                    + text(81, 75, e.g.n - 1 + ' s', 13, 'middle') + footer(['enter', 'End Capture']);
             },
             key: (k, e) => {
                 if (k !== 'sel') return;
-                if (!e.state) { e.state = 1; e.n = 0; e.peak = live.ws; return; }
-                wind = { wd: live.wd, ws1: live.ws, ws2: e.peak };
+                if (!e.state) { e.state = 1; e.g = gauge(); feed(e.g); return; }
+                wind = gauged(e.g);
                 pop(); flash('Captured');
             }
         },
@@ -766,7 +775,7 @@ const Kestrel = (function () {
     /* Touche rouge : relevé en mode Météo, capture continue du vent en Balistique */
     function redKey() {
         if (cfg.mode === 'weather') { flash(store() ? 'Data stored' : 'Memory full'); return; }
-        capture = !capture;
+        capture = capture ? null : gauge();
         if (capture) applyCapture();
         flash(capture ? 'Wind capture ON' : 'Wind capture OFF');
     }
@@ -781,7 +790,7 @@ const Kestrel = (function () {
         setTimeout(render, 1150);
     }
     function powerOff() {
-        on = false; lightOn = false; capture = false; flashMsg = null;
+        on = false; lightOn = false; capture = null; flashMsg = null;
         cancelPick();
         render();
     }
@@ -820,7 +829,7 @@ const Kestrel = (function () {
         });
         if (cfg.autoStore && Date.now() - lastStore >= cfg.rate * 1000) { lastStore = Date.now(); store(); save(); }
         const e = top();
-        if (e.id === 'windcap' && e.state) { e.n++; e.peak = Math.max(e.peak, live.ws); }
+        if (e.id === 'windcap' && e.state) feed(e.g);
         if (lightOn && Date.now() - lightAt > 60000) lightOn = false;
         if (cfg.shutdown && Date.now() - lastAct > cfg.shutdown * 60000) return powerOff();
         if (document.getElementById('kestrel-panel').classList.contains('open')) render();
@@ -966,6 +975,7 @@ const Kestrel = (function () {
         });
         window.addEventListener('resize', fit);
         window.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setFull(false); });   // geste « retour » d'Android
+        setInterval(turn, 250);   // l'hélice suit le vent sans à-coups ; l'écran, chaque seconde comme le vrai
         setInterval(tick, 1000);
         if (navigator.getBattery) navigator.getBattery().then(b => { battLevel = Math.round(b.level * 100) + '%'; }).catch(() => {});
     }

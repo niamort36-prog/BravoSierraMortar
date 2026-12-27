@@ -66,7 +66,7 @@
                 <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
-            <div class="lobby-footer">B.S.M. v54</div>
+            <div class="lobby-footer">B.S.M. v55</div>
         </div>
     </div>
 
@@ -267,9 +267,10 @@
         <div class="section">
             <div class="section-title" data-ico="wind">Météo globale</div>
             <div class="btn-row">
-                <input type="text" id="city-name" placeholder="Ville…" aria-label="Ville">
-                <button class="action-btn" style="flex:0 0 auto; width:auto;" onclick="fetchWeather()">Relever</button>
+                <input type="text" id="city-name" placeholder="Ville, ou vide = ici" aria-label="Ville">
+                <button class="action-btn" style="flex:0 0 auto; width:auto;" onclick="fetchWeather()">Suivre</button>
             </div>
+            <p class="hint"><span id="weather-src"></span> Relevés <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0), toutes les 15 minutes.</p>
             <div class="btn-row">
                 <div><label for="man-wind-s">Vent m/s</label><input type="number" id="man-wind-s" min="0" step="0.1"></div>
                 <div><label for="man-wind-g">Rafales m/s</label><input type="number" id="man-wind-g" min="0" step="0.1"></div>
@@ -280,13 +281,13 @@
                 <div><label for="man-hum">Humidité %</label><input type="number" id="man-hum" min="1" max="100"></div>
                 <div><label for="man-press">Pression hPa</label><input type="number" id="man-press" min="500" max="1100"></div>
             </div>
-            <p class="hint">Rafales : le vent monte par à-coups jusqu'à cette vitesse. 0 = vent régulier. La case « Rafales de vent », plus bas, les coupe.</p>
+            <p class="hint">Une saisie à la main arrête le suivi automatique. Rafales à 0 : seulement de légères variations.</p>
             <button class="action-btn" onclick="applyManualWeather()">Appliquer la météo manuelle</button>
         </div>
         <div class="section">
             <div class="section-title" data-ico="gear">Règles de simulation</div>
             <label class="check-row"><input type="checkbox" id="enable-weather" checked onchange="updateSettings('weather', this.checked)"> Effets météo actifs</label>
-            <label class="check-row"><input type="checkbox" id="set-gusts" checked onchange="updateSettings('gusts', this.checked)"> Rafales de vent</label>
+            <label class="check-row"><input type="checkbox" id="set-gusts" checked onchange="updateSettings('gusts', this.checked)"> Vent vivant : rafales et variations</label>
             <label class="check-row"><input type="checkbox" id="enable-dispersion" checked onchange="updateSettings('dispersion', this.checked)"> Dispersion balistique</label>
             <label class="check-row"><input type="checkbox" id="enable-reveal" onchange="updateSettings('revealEnemy', this.checked)"> Révéler les mortiers ennemis à tous</label>
             <label class="check-row"><input type="checkbox" id="enable-cb" onchange="updateSettings('counterBattery', this.checked)"> Contre-batterie : zone d'origine des tirs ennemis</label>
@@ -462,7 +463,7 @@
                     <li><b>Flèches gauche et droite :</b> changent la valeur ou la page.</li>
                     <li><b>Entrée :</b> valide ou ouvre.</li>
                     <li><b>Ampoule :</b> éclaire l'écran. Deux appuis rapides changent de mode.</li>
-                    <li><b>Touche rouge :</b> en mode Météo, enregistre un relevé.</li>
+                    <li><b>Touche rouge :</b> en mode Météo, enregistre un relevé. En mode Balistique, lance ou arrête la mesure continue du vent, signalée par ▶ : moyenne à gauche, plus forte rafale à droite.</li>
                 </ul>
                 <h4>Mesurer le vent</h4>
                 <ol>
@@ -470,7 +471,7 @@
                     <li>Avec haut et bas, choisissez <b>Wind Spd</b> (vitesse du vent, « Vent » en français) ou <b>Direction</b> (d'où il vient ; avec la boussole, là où vous pointez). Température, humidité, pression et altitude sont au même endroit.</li>
                     <li>Gauche et droite changent de page : valeur actuelle, mini/moyenne/maxi, graphique.</li>
                     <li>Sur la page mini/moyenne/maxi, Entrée démarre la mesure, puis l'arrête, puis l'efface.</li>
-                    <li>S'il y a des rafales, la vitesse monte et redescend. Laissez tourner cette mesure une minute pour connaître le vent moyen et la plus forte rafale : l'obus subit le vent du moment où il part.</li>
+                    <li>Le vent bouge sans cesse, en force et en direction, avec des rafales. Laissez tourner cette mesure une minute pour connaître le vent moyen et la plus forte rafale : l'obus subit le vent du moment où il part.</li>
                 </ol>
                 <h4>Boussole du téléphone</h4>
                 <ol>
@@ -514,8 +515,8 @@
             <details>
                 <summary>Réglages (administrateur)</summary>
                 <ul>
-                    <li><b>Météo :</b> relevée d'après une ville, ou saisie à la main. Le relevé prend aussi les rafales, si la station les donne.</li>
-                    <li><b>Règles :</b> effets météo, rafales, dispersion, révélation des pièces, contre-batterie.</li>
+                    <li><b>Météo :</b> « Suivre » relève la vraie météo d'une ville, ou du terrain si le champ est vide, puis la met à jour toutes les 15 minutes. Elle peut aussi être saisie à la main.</li>
+                    <li><b>Règles :</b> effets météo, vent vivant (rafales et variations), dispersion, révélation des pièces, contre-batterie.</li>
                     <li><b>Impacts et fumigènes :</b> nombre affiché et durée.</li>
                     <li><b>Obus spéciaux :</b> activer l'IEM et le toxique, régler leur zone, leur durée et le délai avant élimination.</li>
                     <li><b>Munitions :</b> obus par équipe et délai de recharge (0 = illimité).</li>

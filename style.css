@@ -151,6 +151,7 @@ button.danger-btn:hover { border-color: var(--danger); background: rgba(255, 77,
 .role-opt.selected { color: var(--gold); border-color: var(--gold); }
 #join-role .field-label { margin-bottom: .35rem; }
 
+.hint a { color: var(--gold); }
 .hint { font-size: .9rem; color: var(--text-dim); margin: 4px 0; font-weight: 500; }
 .lobby-footer { margin-top: 1.2rem; font-size: .75rem; color: var(--text-dim); }
 
@@ -426,7 +427,7 @@ select.input-red, input.input-red { color: var(--red); }
 @keyframes smoke-a { 0%, 50% { background-position-x: 40%; } 25% { background-position-x: 80%; } 75%, 100% { background-position-x: 0; } }
 @keyframes smoke-b { 0%, 75%, 100% { background-position-x: 20%; } 25%, 50% { background-position-x: 60%; } }
 /* Objectif détruit : la fumée établie, noire, sans fin (fumee-noire.webp = sa seule rangée) */
-.smoke.black { opacity: .92; }
+.smoke.black { opacity: .92; transition: transform 2s linear; }
 .smoke.black i { background: url(fumee-noire.webp) 0 0 / 600% 100% no-repeat; }
 .smoke.black > b { --s0: .3; --s1: 1; animation: smoke-show 3s ease both, smoke-grow 8s ease-out both; }
 .objective { position: absolute; inset: 0; background-size: 200% 100%; background-repeat: no-repeat; }

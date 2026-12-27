@@ -41,14 +41,23 @@ function solveShot(v0, shellW, range, dofDeg, windS, windFromDeg, tempC, weather
     return { el: el, az: az, corr: ((az - dofDeg + 540) % 360) - 180, time: f.time, drift: f.drift };
 }
 
-/* Vent à un instant (ms, heure du serveur) : le vent moyen, avec une rafale toutes les 15 s. Son moment, sa durée (4,5 à 9 s)
-   et sa force (de 40 % à toute la rafale annoncée) ne dépendent que de l'heure : tous les appareils ont le même vent. */
-function gustWind(windS, gust, ms) {
-    const s = +windS || 0, g = +gust || 0, n = Math.floor(ms / 15000);
-    if (g <= s) return s;
-    const rnd = k => { const x = Math.sin(n % 100000 * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
-    const x = (ms / 15000 - n - 0.4 * rnd(1)) / (0.3 + 0.3 * rnd(2));
-    return x > 0 && x < 1 ? s + (g - s) * (0.4 + 0.6 * rnd(3)) * Math.pow(Math.sin(Math.PI * x), 2) : s;
+/* Vent vivant, à un instant (ms, heure du serveur) : autour du vent moyen, de petites variations de force et de direction, plus
+   des rafales irrégulières. Tout ne dépend que de l'heure : tous les appareils ont le même vent. */
+function liveWind(windS, gust, windD, ms) {
+    const s = Math.max(0, +windS || 0), g = Math.max(s, +gust || 0), t = ms / 1000 % 1e7;
+    const rnd = (n, k) => { const x = Math.sin(n * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
+    const sway = (sec, k) => {   // ondulation douce entre -1 et 1, un nouveau cap toutes les sec secondes
+        const n = Math.floor(t / sec), f = t / sec - n, u = f * f * (3 - 2 * f);
+        return 2 * (rnd(n, k) * (1 - u) + rnd(n + 1, k) * u) - 1;
+    };
+    // Par tranche de 20 s, une rafale de 6 à 12 s qui monte vite et retombe doucement, de 30 % à toute la rafale annoncée
+    const n = Math.floor(t / 20), x = (t / 20 - n - 0.4 * rnd(n, 1)) / (0.3 + 0.3 * rnd(n, 2)), up = Math.max(0, x < 0.35 ? x / 0.35 : (1 - x) / 0.65);
+    const burst = (0.3 + 0.7 * rnd(n, 3)) * up * up * (3 - 2 * up);
+    const turn = Math.min(2.5, Math.max(0.7, 6 / (s || 1)));   // un vent faible tourne davantage
+    return {
+        s: Math.min(Math.max(g, s * 1.25), s * (1 + 0.11 * sway(17, 4) + 0.09 * sway(5, 5) + 0.05 * sway(2, 8)) + (g - s) * burst),
+        d: ((+windD || 0) + turn * (7 * sway(29, 6) + 3 * sway(7, 7)) + 360) % 360
+    };
 }
 
 /* Grandeurs dérivées d'un relevé : température °C, humidité %, pression station hPa, vent m/s. */
@@ -82,4 +91,4 @@ function atmos(t, rh, p, ws, wd, heading, refAlt, refBaro) {
     };
 }
 
-if (typeof module !== 'undefined') module.exports = { flight, solveShot, atmos, gustWind };
+if (typeof module !== 'undefined') module.exports = { flight, solveShot, atmos, liveWind };

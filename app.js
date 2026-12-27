@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════
-   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v54)
+   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v55)
    ════════════════════════════════════════════════════════════ */
 
 /* ─────────── État global ─────────── */
@@ -14,7 +14,7 @@ var shells  = [{ name: "HE", w: 4.2, disp: 1.0, tnt: 1.0, cals: [81, 120] }, { n
 const FX = { emp: { name: 'IEM', color: '#38bdf8' }, gas: { name: 'Toxique', color: '#4ade80' } };
 const FX_LIMITS = { empRadius: [10, 1000], empMin: [1, 60], gasRadius: [10, 500], gasMin: [1, 60], gasDelay: [0, 600] };   // m, min, m, min, s
 const ARSENAL = { mortars: mortars, shells: shells };   // fournis d'origine, non supprimables
-var wData   = { s: 5, d: 45, t: 15, h: 50, p: 1013 };   // vent m/s, origine °, °C, humidité %, hPa ; g = rafales m/s, absent ou 0 = aucune
+var wData   = { s: 5, d: 45, t: 15, h: 50, p: 1013 };   // vent m/s, origine °, °C, humidité %, hPa ; g = rafales m/s, absent ou 0 = aucune ; src et at = lieu suivi et heure du relevé, absents si saisie à la main
 var settings = { revealEnemy: false, counterBattery: false, decalMax: 30, decalTtl: 0, smokeMin: 3, cease: false, ammo: 0, reload: 0,
     emp: false, empRadius: 100, empMin: 5, gas: false, gasRadius: 40, gasMin: 3, gasDelay: 30, gasWind: true, gusts: true };
 var fired = { blue: { n: 0, at: 0 }, red: { n: 0, at: 0 } };   // obus tirés et heure (serveur) du dernier
@@ -913,8 +913,9 @@ function fire(t) {
 
     // Balistique du jeu (calc.js) : température, temps de vol, dérive due au vent
     const weatherOn = document.getElementById('enable-weather').checked;
-    // Rafale en cours comprise ; elle joue même si les effets météo (vent moyen et température) sont coupés
-    const { dist, time, hMax, drift } = flight(v0, el, parseFloat(s.w), windNow() - (weatherOn ? 0 : +wData.s || 0), weatherOn ? wData.t : 15, true);
+    // Vent de l'instant, rafale comprise ; elle joue même si les effets météo (vent moyen et température) sont coupés
+    const wind = windNow();
+    const { dist, time, hMax, drift } = flight(v0, el, parseFloat(s.w), Math.max(0, wind.s - (weatherOn ? 0 : +wData.s || 0)), weatherOn ? wData.t : 15, true);
 
     // Dispersion balistique
     let dd = 0, da = 0;
@@ -928,7 +929,7 @@ function fire(t) {
     const fd = dist + dd;
     const fa = ((az + da) % 360 + 360) % 360;
     let imp = getDest(teams[t].pos, fa, fd);
-    if (drift > 0) imp = getDest(imp, (wData.d + 180) % 360, drift);
+    if (drift > 0) imp = getDest(imp, (wind.d + 180) % 360, drift);
 
     const shot = {
         role: t,
@@ -949,7 +950,7 @@ function fire(t) {
 
     teams[t].lastShot = {
         dist: fd, hMax: hMax, time: time, drift: drift,
-        windDirRel: (wData.d - az + 360) % 360,
+        windDirRel: (wind.d - az + 360) % 360,
         az: az, el: el, mortar: m.name, shell: s.name
     };
 
@@ -1312,9 +1313,20 @@ function placeObjectives() {
         v.model.setBounds(squareBounds(v.o, half));
         if (!v.smoke) return;
         v.smoke.setBounds(squareBounds(v.o, Math.max(20 + 3 * half, 80 * mpp)));
-        v.smoke.getElement().firstChild.style.transform = 'rotate(' + ((+wData.d || 0) + 90) + 'deg) scale(' + Math.min(1.2, 0.6 + 0.06 * (+wData.s || 0)).toFixed(2) + ')';
+    });
+    swaySmoke();
+}
+
+/* La fumée noire ondule avec le vent de l'instant (transition de 2 s en CSS), en tournant toujours par le plus court */
+function swaySmoke() {
+    const w = windNow();
+    objViews.forEach(v => {
+        if (!v.smoke) return;
+        v.rot = v.rot == null ? w.d + 90 : v.rot + (w.d + 90 - v.rot + 900) % 360 - 180;
+        v.smoke.getElement().firstChild.style.transform = 'rotate(' + v.rot.toFixed(1) + 'deg) scale(' + Math.min(1.2, 0.6 + 0.06 * w.s).toFixed(2) + ')';
     });
 }
+setInterval(swaySmoke, 2000);
 if (map) map.on('zoomend', placeObjectives);
 
 function addObjective() {
@@ -1553,7 +1565,7 @@ function updateWindUI() {
         a.style.color = col;
     }
     const ds = document.getElementById('disp-wind-s'); if (ds) ds.innerText = (+wData.s).toFixed(1);
-    const gusty = settings.gusts && +wData.g > +wData.s, dg = document.getElementById('disp-wind-g'); if (dg) dg.innerText = gusty ? (+wData.g).toFixed(1) + ' m/s' : 'aucune';
+    const gusty = gustMax() > +wData.s, dg = document.getElementById('disp-wind-g'); if (dg) dg.innerText = gusty ? (+wData.g).toFixed(1) + ' m/s' : 'aucune';
     const dd = document.getElementById('disp-wind-d'); if (dd) dd.innerText = Math.round(wData.d);
     const dt = document.getElementById('disp-temp'); if (dt) dt.innerText = Math.round(wData.t);
     const h = wData.h != null ? wData.h : 50, p = wData.p != null ? wData.p : 1013;   // anciennes sessions
@@ -1561,30 +1573,68 @@ function updateWindUI() {
     const dp = document.getElementById('disp-press'); if (dp) dp.innerText = Math.round(p);
     const hud = document.getElementById('hud-wind');
     if (hud) hud.textContent = 'Vent ' + (+wData.s).toFixed(1) + (gusty ? '–' + (+wData.g).toFixed(1) : '') + ' m/s · ' + String(Math.round(wData.d)).padStart(3, '0') + '° · ' + Math.round(wData.t) + ' °C';
+    const hm = ms => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    document.getElementById('weather-src').textContent = wData.src ? 'Suivi automatique : ' + wData.src.name + ', valeurs de ' + hm(wData.at) + ', prochaines à ' + hm(wData.at + WEATHER_MS) + '.' : 'Météo fixe, saisie à la main.';
     placeObjectives();
 }
 
-/* Vent de cet instant, le même sur tous les appareils */
-function windNow() { return gustWind(wData.s, settings.gusts ? wData.g : 0, Date.now() + clockOffset); }
+/* Vent de cet instant { s, d }, le même sur tous les appareils */
+function windNow() {
+    return settings.gusts ? liveWind(wData.s, wData.g, wData.d, Date.now() + clockOffset) : { s: +wData.s || 0, d: +wData.d || 0 };
+}
+function gustMax() { return Math.max(+wData.s || 0, settings.gusts && +wData.g || 0); }   // sans rafale : le vent moyen
 
 function pushWeather(nd) {
     if (isOnlineGame && window.BSMNet) window.BSMNet.updateWeather(nd);
     else { wData = nd; updateWindUI(); refreshOwnAims(); }
 }
 
-function fetchWeather() {
-    const c = document.getElementById('city-name').value.trim();
-    if (!c) return toast("Entrez un nom de ville", "warn");
-    fetch('https://api.openweathermap.org/data/2.5/weather?q=' + encodeURIComponent(c) + '&appid=94b2084cd828888feee5f1cb06d77c6d&units=metric')
-        .then(r => r.json())
-        .then(d => {
-            if (!d || !d.wind || !d.main) throw new Error(d && d.message ? d.message : "réponse invalide");
-            const g = d.wind.gust || 0;   // toutes les stations ne la donnent pas
-            pushWeather({ s: d.wind.speed, g: g, d: d.wind.deg || 0, t: d.main.temp, h: d.main.humidity, p: d.main.grnd_level || d.main.pressure });
-            toast("Météo « " + d.name + " » appliquée · " + (g > d.wind.speed ? "rafales " + g.toFixed(1) + " m/s" : "pas de rafale signalée"), "ok");
-        })
-        .catch(e => toast("Météo indisponible : " + e.message, "err"));
+/* Relevé Open-Meteo (gratuit et sans clé pour un usage non commercial, source à citer) : au point demandé, rafales comprises,
+   avec une valeur nouvelle tous les quarts d'heure */
+const WEATHER_MS = 15 * 60000;
+var weatherTry = 0;
+
+function getJSON(url) { return fetch(url).then(r => r.json()); }
+
+async function loadWeather(src) {
+    weatherTry = Date.now();
+    const d = await getJSON('https://api.open-meteo.com/v1/forecast?latitude=' + src.lat + '&longitude=' + src.lng +
+        '&current=temperature_2m,relative_humidity_2m,surface_pressure,wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=ms&timeformat=unixtime');
+    const c = d && d.current;
+    if (!c || typeof c.wind_speed_10m !== 'number') throw new Error(d && d.reason || "réponse invalide");
+    pushWeather({ s: c.wind_speed_10m, g: c.wind_gusts_10m || 0, d: c.wind_direction_10m || 0, t: c.temperature_2m, h: c.relative_humidity_2m, p: c.surface_pressure, src: src, at: c.time * 1000 });
 }
+
+/* Sans ville : là où l'on joue */
+function gamePlace() {
+    const p = teams.blue.pos || teams.red.pos || Object.values(objectives)[0] || (map.getZoom() >= 10 ? map.getCenter() : null);
+    return p && { lat: +p.lat.toFixed(3), lng: +p.lng.toFixed(3), name: 'Lieu de la partie' };
+}
+
+async function fetchWeather() {
+    const city = document.getElementById('city-name').value.trim();
+    try {
+        let src = gamePlace();
+        if (city) {
+            const r = await getJSON('https://geocoding-api.open-meteo.com/v1/search?count=20&language=fr&name=' + encodeURIComponent(city)), all = r && r.results || [];
+            const v = all.find(x => x.country_code === 'FR') || all[0];   // Brest est aussi en Biélorussie : la région s'affiche
+            if (!v) return toast("Ville inconnue : " + city, "warn");
+            src = { lat: v.latitude, lng: v.longitude, name: [v.name, v.admin1].filter(Boolean).join(', ') };
+        }
+        if (!src) return toast("Entrez une ville, ou zoomez sur le terrain", "warn");
+        await loadWeather(src);
+        toast("Météo suivie · " + src.name, "ok");
+    } catch (e) { toast("Météo indisponible : " + e.message, "err"); }
+}
+
+/* Suivi : dès qu'un nouveau quart d'heure est disponible, un organisateur relève pour tous. L'observateur ne prend le relais
+   que si l'admin ne l'a pas fait (téléphone en veille). Sans réseau, nouvel essai chaque minute. */
+function followWeather() {
+    if (!isOrganizer() || !wData.src || Date.now() - weatherTry < 60000) return;
+    const late = Date.now() + clockOffset - (wData.at || 0) - WEATHER_MS;
+    if (late > (myIdentity.role === 'admin' ? 10000 : 60000)) loadWeather(wData.src).catch(() => {});
+}
+setInterval(followWeather, 10000);
 
 function applyManualWeather() {
     const s = parseFloat(document.getElementById('man-wind-s').value);

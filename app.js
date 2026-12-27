@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════
-   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v55)
+   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v56)
    ════════════════════════════════════════════════════════════ */
 
 /* ─────────── État global ─────────── */
@@ -16,7 +16,10 @@ const FX_LIMITS = { empRadius: [10, 1000], empMin: [1, 60], gasRadius: [10, 500]
 const ARSENAL = { mortars: mortars, shells: shells };   // fournis d'origine, non supprimables
 var wData   = { s: 5, d: 45, t: 15, h: 50, p: 1013 };   // vent m/s, origine °, °C, humidité %, hPa ; g = rafales m/s, absent ou 0 = aucune ; src et at = lieu suivi et heure du relevé, absents si saisie à la main
 var settings = { revealEnemy: false, counterBattery: false, decalMax: 30, decalTtl: 0, smokeMin: 3, cease: false, ammo: 0, reload: 0,
-    emp: false, empRadius: 100, empMin: 5, gas: false, gasRadius: 40, gasMin: 3, gasDelay: 30, gasWind: true, gusts: true };
+    emp: false, empRadius: 100, empMin: 5, gas: false, gasRadius: 40, gasMin: 3, gasDelay: 30, gasWind: true, gusts: true,
+    showWind: false, toolKestrel: true, toolK4500: true, toolProtractor: true, toolDraw: true, toolTables: true, toolOverlay: true, toolGrid: true };
+/* Ce que l'admin laisse aux équipes. Dans la page, data-kit="clé" marque ce qui disparaît avec (plusieurs clés : quand toutes sont retirées). */
+const PLAYER_KIT = { showWind: 'Affichage du vent', toolKestrel: 'Kestrel 5700', toolK4500: 'Kestrel 4500', toolProtractor: 'Rapporteur', toolDraw: 'Dessin tactique', toolTables: 'Tables de tir', toolOverlay: 'Fond de carte', toolGrid: 'Grille' };
 var fired = { blue: { n: 0, at: 0 }, red: { n: 0, at: 0 } };   // obus tirés et heure (serveur) du dernier
 var clockOffset = 0;                                           // horloge du serveur − horloge de l'appareil, en ms
 var teams = { blue: { pos: null, marker: null, lastShot: null }, red: { pos: null, marker: null, lastShot: null } };
@@ -46,6 +49,7 @@ function isMobile() { return window.innerWidth <= 768; }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function fmtLatLng(p) { return p ? p.lat.toFixed(5) + ", " + p.lng.toFixed(5) : "--"; }
 function isOrganizer() { return myIdentity && (myIdentity.role === 'admin' || myIdentity.role === 'obs'); }
+function allowed(kit) { return isOrganizer() || settings[kit]; }
 
 /* Lien GPS : Plans sur iPhone/iPad (geo: n'y est pas fiable), geo: sur Android (appli GPS au choix), Google Maps sur PC */
 function gpsUrl(lat, lng) {
@@ -425,6 +429,7 @@ function enterGame(seed, pseudo, role, online) {
     const back = readGames().find(g => g.id === gameId());   // déjà venu : même endroit de la carte
     if (/[?&]code=/.test(location.search)) window.history.replaceState(null, '', location.pathname);   // recharger ne doit pas redemander le code
     document.body.classList.add('role-' + role);
+    applyKit();
 
     stopScanner();
     document.getElementById('lobby-screen').style.display = 'none';
@@ -458,7 +463,7 @@ function enterGame(seed, pseudo, role, online) {
         if (!isMobile()) {
             [["fire-panel", "header-fire"], ["tools-panel", "header-tools"], ["players-panel", "header-pl"],
              ["logs-panel", "header-log"], ["settings-modal", "header-set"], ["data-modal", "header-data"],
-             ["range-table-modal", "header-rt"], ["help-panel", "header-help"]].forEach(p => makeDrag(p[0], p[1]));
+             ["range-table-modal", "header-rt"], ["help-panel", "header-help"], ["gear-panel", "header-gear"]].forEach(p => makeDrag(p[0], p[1]));
         }
     }, 350);
 
@@ -575,7 +580,7 @@ function gridSteps(zoom) {
 function drawGrid() {
     if (!map) return;
     gridLayer.clearLayers();
-    if (!gridOn) return;
+    if (!gridOn || !allowed('toolGrid')) return;
     const { k, unit, digits } = gridSteps(map.getZoom()), wide = map.getBounds().pad(0.5), size = map.getSize();
     const lines = (from, to, draw) => { for (let i = Math.ceil(from * unit / k); i <= to * unit / k; i++) draw(i * k / unit); };
     const line = (a, b) => L.polyline([a, b], { color: '#ffd24d', weight: 1, opacity: 0.5, interactive: false, pane: 'gridPane' }).addTo(gridLayer);
@@ -1712,6 +1717,15 @@ function applySetting(key, val) {
             if (myIdentity && myIdentity.role !== 'admin') toast('Obus « ' + FX[key].name + ' » ' + (val ? 'disponible' : 'retiré'), "warn");
         }
     }
+    if (PLAYER_KIT[key] && settings[key] !== !!val) {
+        settings[key] = !!val;
+        document.getElementById('set-' + key).checked = !!val;
+        applyKit();
+        if (myIdentity && !isOrganizer()) {
+            if (key === 'showWind') closePanel('data-modal');   // l'analyse ouverte contient la dérive
+            if (gameReady) toast(PLAYER_KIT[key] + (val ? " : disponible" : " : retiré par l'organisateur"), "warn");
+        }
+    }
     if (key === 'ammo' || key === 'reload') {
         settings[key] = Math.max(0, parseInt(val) || 0);
         document.getElementById('set-' + key).value = settings[key];
@@ -1725,6 +1739,21 @@ function applySetting(key, val) {
         toast(val ? "CESSEZ-LE-FEU : tous les tirs sont bloqués" : "Reprise des tirs", val ? "err" : "ok");
         if (val) { SFX.alarm(); if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]); }
     }
+}
+
+/* Montre ou retire chez les équipes le vent et les outils. Un outil en service se ferme ; dessins et image de fond
+   sont seulement masqués, ils reviennent avec l'outil. */
+function applyKit() {
+    document.querySelectorAll('[data-kit]').forEach(el => el.classList.toggle('kit-off', !el.dataset.kit.split(' ').some(allowed)));
+    if (typeof Kestrel !== 'undefined') Kestrel.check();
+    if (!allowed('toolTables')) closePanel('range-table-modal');
+    if (!allowed('toolProtractor') && toolMarker) toggleProtractor();
+    if (!allowed('toolDraw') && dm) toggleDraw(dm);
+    if (!map) return;
+    const show = (layers, on) => layers.forEach(l => on ? l.addTo(map) : map.removeLayer(l));
+    show([drawLayer], allowed('toolDraw'));
+    if (imgOv) show([imgOv, ancTL, ancBR, ancC], allowed('toolOverlay'));
+    drawGrid();
 }
 
 /* ═══════════════ ARSENAL ═══════════════ */
@@ -1870,7 +1899,7 @@ function openAnalysis(t) {
         ["Distance", Math.round(d.dist) + " m"], ["Apogée", Math.round(d.hMax) + " m"],
         ["Temps de vol", d.time.toFixed(1) + " s"], ["Azimut", d.az + "°"], ["Hausse", d.el + "°"]
     ];
-    if (isOrganizer()) cells.push(["Dérive vent", Math.round(d.drift) + " m"]);   // une équipe mesure le vent au Kestrel
+    if (allowed('showWind')) cells.push(["Dérive vent", Math.round(d.drift) + " m"]);
     document.getElementById('data-text-content').innerHTML = cells.map(c =>
         '<div class="data-cell"><div class="k">' + esc(c[0]) + '</div><div class="v">' + esc(c[1]) + '</div></div>').join('');
     openPanel('data-modal');

@@ -32,7 +32,8 @@
 .kestrel { --lcd: #969a78; }
 .kestrel.lit-white { --lcd: #dfe9cf; }
 .kestrel.lit-red { --lcd: #d9533f; }
-.kestrel.lit-white .lcd-bg, .kestrel.lit-red .lcd-bg { fill: var(--lcd); }
+.kestrel.lit-white .lcd-bg, .kestrel.lit-red .lcd-bg, .kestrel.lit-nv .lcd-bg { fill: var(--lcd); }
+.kestrel.lit-nv { --lcd: #e6cdd0; }
 .kestrel.lcd-off { --lcd: #7c8066; }
 .kestrel.lcd-off .lcd-bg { fill: var(--lcd); }
 
@@ -40,6 +41,9 @@
 .kestrel .kk { cursor: pointer; outline: none; }
 .kestrel .kk .cap > path:first-child { fill: #282923; stroke: #4b3b24; stroke-width: 3; }
 .kestrel .kk:hover .cap > path:first-child { fill: #34352e; }
+.kestrel.k45 .kk .cap > path:first-child { fill: #221f1a; stroke: #2f3620; stroke-width: 5; }
+.kestrel.k45 .kk.down .cap > path:first-child { fill: #0f0e0b; }
+.kestrel.k45 .kk:focus-visible .cap > path:first-child { stroke: #ffd24d; }
 .kestrel .kk.down .cap { transform: translateY(2px); }
 .kestrel .kk.down .cap > path:first-child { fill: #15160f; }
 .kestrel .kk:focus-visible .cap > path:first-child { stroke: #ffd24d; }
@@ -67,7 +71,8 @@
         padding: calc(56px + env(safe-area-inset-top)) 0 env(safe-area-inset-bottom); background: rgba(10, 15, 15, .65);
     }
     #kestrel-panel.full.open { display: flex; justify-content: center; align-items: flex-start; }
-    #kestrel-panel.full .kestrel { height: min(100dvh - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom), (100vw - 12px) * 592 / 312); }
+    #kestrel-panel.full .kestrel { height: min(100dvh - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom), (100vw - 12px) * 592 / var(--kw, 312)); }
+    #kestrel-panel.full .kestrel.k45 { --kw: 238; }
     #kestrel-panel.full .k-full { top: calc(8px + env(safe-area-inset-top)); bottom: auto; right: 8px; width: auto; min-height: 44px; padding: 0 14px; font-size: .85rem; }
 }
 

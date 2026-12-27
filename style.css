@@ -232,7 +232,7 @@ body.cease::after { content: ''; position: fixed; inset: 0; z-index: 2200; borde
 /* Positions par défaut (grand écran) : la colonne de boutons reste libre */
 #fire-panel { top: 12px; right: 82px; width: 580px; }
 #tools-panel { top: 12px; right: 82px; width: 320px; }
-#players-panel { top: 12px; right: 82px; width: 320px; }
+#players-panel, #gear-panel { top: 12px; right: 82px; width: 320px; }
 #logs-panel { bottom: 12px; left: 12px; width: 440px; }
 #settings-modal { top: 12px; right: 82px; width: 380px; }
 #data-modal { top: 50%; left: 50%; transform: translate(-50%, -50%); width: 620px; max-width: calc(100% - 24px); }
@@ -496,6 +496,7 @@ select.input-red, input.input-red { color: var(--red); }
 /* ═════════════ VISIBILITÉ SELON LE RÔLE ═════════════════ */
 
 body.role-blue .orga-only, body.role-red .orga-only { display: none; }
+.kit-off { display: none !important; }   /* retiré aux équipes par l'admin */
 body.role-blue .col-red { display: none; }
 body.role-blue .col-blue { border-right: none; padding-right: 0; }
 body.role-red .col-blue { display: none; }

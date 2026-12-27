@@ -66,7 +66,7 @@
                 <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
-            <div class="lobby-footer">B.S.M. v55</div>
+            <div class="lobby-footer">B.S.M. v56</div>
         </div>
     </div>
 
@@ -77,7 +77,7 @@
         <div id="hud-live" class="hud-live"><span class="live-dot"></span><span id="hud-mode">Local</span></div>
         <div><strong id="hud-name" class="hud-name"></strong> · <span id="hud-role"></span></div>
         <button class="hud-code" id="hud-code" onclick="togglePanel('players-panel')" title="Codes à partager"></button>
-        <div id="hud-wind" class="hud-wind orga-only"></div>
+        <div id="hud-wind" class="hud-wind" data-kit="showWind"></div>
         <div class="cease-msg" role="alert">Cessez-le-feu</div>
         <button id="cease-btn" class="action-btn danger-btn" onclick="toggleCease()" hidden>Cessez-le-feu</button>
     </div>
@@ -85,7 +85,7 @@
     <!-- ═══════════ BOUTONS DE CARTE ═══════════ -->
     <nav class="menu-bar" id="game-ui">
         <button class="icon-btn" data-ico="fire" data-panel="fire-panel" onclick="togglePanel('fire-panel')" title="Contrôle de tir"><span class="ib-lbl">Tir</span></button>
-        <button class="icon-btn" data-ico="device" data-panel="kestrel-panel" onclick="Kestrel.toggle()" title="Matériel : Kestrel"><span class="ib-lbl">Matériel</span></button>
+        <button class="icon-btn" data-ico="device" data-panel="kestrel-panel" data-kit="toolKestrel toolK4500" onclick="Kestrel.toggle()" title="Matériel : Kestrel"><span class="ib-lbl">Matériel</span></button>
         <button class="icon-btn" data-ico="compass" data-panel="tools-panel" onclick="togglePanel('tools-panel')" title="Outils"><span class="ib-lbl">Outils</span></button>
         <button class="icon-btn" data-ico="group" data-panel="players-panel" onclick="togglePanel('players-panel')" title="Effectifs"><span class="ib-lbl">Équipe</span></button>
         <button class="icon-btn" data-ico="list" id="menu-btn-logs" data-panel="logs-panel" onclick="togglePanel('logs-panel')" title="Journal"><span class="ib-lbl">Journal</span></button>
@@ -152,6 +152,21 @@
     <!-- ═══════════ MATÉRIEL : KESTREL ═══════════ -->
     <div id="kestrel-panel" tabindex="-1"><div id="kestrel-mount"></div><button type="button" id="k-full" class="k-full" onclick="Kestrel.full()">Plein écran</button></div>
 
+    <!-- ═══════════ MATÉRIEL ═══════════ -->
+    <div id="gear-panel" class="draggable-panel">
+        <div class="panel-header" id="header-gear"><span class="ph-title">Matériel</span><button class="close-btn" data-ico="close" onclick="closePanel('gear-panel')" aria-label="Fermer"></button></div>
+        <div class="panel-body">
+            <div class="section" data-kit="toolKestrel">
+                <button class="action-btn" data-ico="device" onclick="Kestrel.take('5700')">Kestrel 5700 Elite</button>
+                <p class="hint">Vent, météo et calculateur balistique.</p>
+            </div>
+            <div class="section" data-kit="toolK4500">
+                <button class="action-btn" data-ico="device" onclick="Kestrel.take('4500')">Kestrel 4500 NV</button>
+                <p class="hint">Vent et météo seulement : 13 mesures, écrans personnalisés et courbes.</p>
+            </div>
+        </div>
+    </div>
+
     <!-- ═══════════ OUTILS ═══════════ -->
     <div id="tools-panel" class="draggable-panel">
         <div class="panel-header" id="header-tools"><span class="ph-title">Outils</span><button class="close-btn" data-ico="close" onclick="closePanel('tools-panel')" aria-label="Fermer"></button></div>
@@ -163,7 +178,7 @@
             <div class="section-title" data-ico="sound">Audio</div>
             <label class="check-row"><input type="checkbox" id="enable-sound" checked onchange="toggleSound(this.checked)"> Effets sonores (départ, sifflement, impact)</label>
         </div>
-        <div class="section">
+        <div class="section" data-kit="toolGrid">
             <div class="section-title" data-ico="grid">Carte</div>
             <label class="check-row"><input type="checkbox" id="enable-grid" checked onchange="toggleGrid(this.checked)"> Grille latitude / longitude (degrés décimaux)</label>
         </div>
@@ -192,7 +207,7 @@
             <p class="hint">Comptent les obus explosifs qui tombent dans la zone (rayon). En puissance, chaque obus retire son TNT : HE 1 ; HE 60 0,6 ; HE 50 0,4.</p>
             <div id="objectives-list"></div>
         </div>
-        <div class="section orga-only">
+        <div class="section" data-kit="showWind">
             <div class="section-title" data-ico="wind">Vent &amp; météo</div>
             <div class="wind-row">
                 <div class="wind-compass">
@@ -209,14 +224,14 @@
                 </div>
             </div>
         </div>
-        <div class="section">
+        <div class="section" data-kit="toolOverlay">
             <div class="section-title" data-ico="image">Fond de carte (overlay)</div>
             <input type="file" id="overlay-up" accept="image/*">
             <label for="op-range">Opacité</label>
             <input type="range" id="op-range" min="0" max="1" step="0.05" value="0.7">
             <button class="action-btn danger-btn" data-ico="trash" onclick="delOverlay()">Supprimer l'overlay</button>
         </div>
-        <div class="section">
+        <div class="section" data-kit="toolProtractor">
             <div class="section-title" data-ico="ruler">Rapporteur</div>
             <button class="action-btn" onclick="toggleProtractor()">Afficher / masquer</button>
             <label for="tool-rot">Rotation</label><input type="range" id="tool-rot" min="0" max="360" value="0" oninput="updateTool(this.value,'rot')">
@@ -224,7 +239,7 @@
             <p class="hint">Le rapporteur s'ajuste au zoom pour que ses mètres soient justes. L'échelle à lire est écrite en rouge dessus.</p>
             <label for="tool-upload">Utiliser une autre image</label><input type="file" id="tool-upload" accept="image/*">
         </div>
-        <div class="section">
+        <div class="section" data-kit="toolDraw">
             <div class="section-title" data-ico="pencil">Dessin tactique</div>
             <div class="btn-row">
                 <button id="btn-draw-free" class="action-btn" data-ico="pencil" onclick="toggleDraw('free')">Crayon</button>
@@ -232,7 +247,7 @@
             </div>
             <button class="action-btn danger-btn" data-ico="trash" onclick="clearDraw()">Tout effacer</button>
         </div>
-        <div class="section">
+        <div class="section" data-kit="toolTables">
             <div class="section-title" data-ico="grid">Tables de tir</div>
             <div class="btn-row">
                 <button class="action-btn" onclick="genTable('blue')">Bleue</button>
@@ -292,6 +307,18 @@
             <label class="check-row"><input type="checkbox" id="enable-reveal" onchange="updateSettings('revealEnemy', this.checked)"> Révéler les mortiers ennemis à tous</label>
             <label class="check-row"><input type="checkbox" id="enable-cb" onchange="updateSettings('counterBattery', this.checked)"> Contre-batterie : zone d'origine des tirs ennemis</label>
             <p class="hint">Plus un mortier tire du même endroit, plus la zone estimée se resserre.</p>
+        </div>
+        <div class="section">
+            <div class="section-title" data-ico="compass">Vent et outils des équipes</div>
+            <label class="check-row"><input type="checkbox" id="set-showWind" onchange="updateSettings('showWind', this.checked)"> Afficher le vent aux joueurs</label>
+            <label class="check-row"><input type="checkbox" id="set-toolKestrel" checked onchange="updateSettings('toolKestrel', this.checked)"> Kestrel 5700 (avec calculateur)</label>
+            <label class="check-row"><input type="checkbox" id="set-toolK4500" checked onchange="updateSettings('toolK4500', this.checked)"> Kestrel 4500 (vent et météo)</label>
+            <label class="check-row"><input type="checkbox" id="set-toolProtractor" checked onchange="updateSettings('toolProtractor', this.checked)"> Rapporteur</label>
+            <label class="check-row"><input type="checkbox" id="set-toolDraw" checked onchange="updateSettings('toolDraw', this.checked)"> Dessin tactique</label>
+            <label class="check-row"><input type="checkbox" id="set-toolTables" checked onchange="updateSettings('toolTables', this.checked)"> Tables de tir</label>
+            <label class="check-row"><input type="checkbox" id="set-toolOverlay" checked onchange="updateSettings('toolOverlay', this.checked)"> Fond de carte (overlay)</label>
+            <label class="check-row"><input type="checkbox" id="set-toolGrid" checked onchange="updateSettings('toolGrid', this.checked)"> Grille latitude / longitude</label>
+            <p class="hint">Un outil décoché disparaît chez les équipes bleue et rouge. Les organisateurs gardent tout. Sans Kestrel ni vent affiché, une équipe ne peut plus connaître le vent.</p>
         </div>
         <div class="section">
             <div class="section-title" data-ico="boom">Impacts au sol</div>
@@ -362,8 +389,8 @@
             <div id="data-text-content" class="data-grid"></div>
             <div class="chart-title">Profil de trajectoire (altitude)</div>
             <div class="chart-wrapper"><canvas id="profileChart"></canvas></div>
-            <div class="chart-title orga-only">Vue de dessus (dérive due au vent)</div>
-            <div class="chart-wrapper orga-only"><canvas id="topChart"></canvas></div>
+            <div class="chart-title" data-kit="showWind">Vue de dessus (dérive due au vent)</div>
+            <div class="chart-wrapper" data-kit="showWind"><canvas id="topChart"></canvas></div>
         </div>
     </div>
 
@@ -405,11 +432,11 @@
             <details>
                 <summary>L'écran</summary>
                 <ul>
-                    <li><b>En haut à gauche :</b> connexion, votre poste et, pour les organisateurs, le vent et le cessez-le-feu.</li>
-                    <li><b>Tir :</b> la pièce de votre équipe. <b>Matériel :</b> le Kestrel. <b>Outils :</b> son, grille, overlay, rapporteur, dessin, tables.</li>
+                    <li><b>En haut à gauche :</b> connexion, votre poste et, pour les organisateurs, le vent et le cessez-le-feu. L'admin peut aussi afficher le vent aux équipes.</li>
+                    <li><b>Tir :</b> la pièce de votre équipe. <b>Matériel :</b> les Kestrel 5700 et 4500. <b>Outils :</b> son, grille, overlay, rapporteur, dessin, tables. L'admin peut en retirer aux équipes.</li>
                     <li><b>Équipe :</b> les joueurs connectés et les codes. <b>Journal</b> et <b>Réglages</b> : administrateur seulement.</li>
                     <li><b>En bas :</b> choix de la carte (Satellite ou Topo) et zoom.</li>
-                    <li><b>Grille :</b> latitudes à gauche, longitudes en bas, en degrés décimaux. Elle se masque dans Outils.</li>
+                    <li data-kit="toolGrid"><b>Grille :</b> latitudes à gauche, longitudes en bas, en degrés décimaux. Elle se masque dans Outils.</li>
                 </ul>
             </details>
             <details>
@@ -446,12 +473,12 @@
                 <summary>Cessez-le-feu</summary>
                 <p>Bouton rouge en haut à gauche, pour l'admin et l'observateur. Tous les tirs sont bloqués et tout le monde est prévenu. La reprise demande une confirmation. Les obus déjà en vol terminent leur course.</p>
             </details>
-            <details>
-                <summary>Kestrel : mode opératoire</summary>
-                <p>Le Kestrel affiche la météo de la partie, réglée par l'organisateur. C'est le seul endroit où une équipe peut lire le vent. Le bas de son écran indique ce que font les touches.</p>
+            <details data-kit="toolKestrel">
+                <summary>Kestrel 5700 : mode opératoire</summary>
+                <p>Le Kestrel affiche la météo de la partie, réglée par l'organisateur. Une équipe n'a que ses Kestrel pour lire le vent, sauf si l'organisateur l'affiche à l'écran. Le bas de son écran indique ce que font les touches.</p>
                 <h4>Prise en main</h4>
                 <ul>
-                    <li>Le bouton « Matériel » pose l'appareil sur la carte ; un second appui le retire.</li>
+                    <li>Bouton « Matériel », puis choisissez le 5700 : il se pose sur la carte. Un nouvel appui sur « Matériel » le range.</li>
                     <li>Déplacez-le en le faisant glisser par le boîtier, en dehors des touches.</li>
                     <li>Il est éteint à la première ouverture. Touche marche (en bas à gauche) : un appui allume, maintenez 2 secondes pour éteindre.</li>
                     <li>Sur téléphone tenu droit, « Plein écran » (à droite de l'appareil) l'agrandit ; « Réduire » revient à la carte.</li>
@@ -494,7 +521,34 @@
                 </ul>
                 <p>Une valeur soulignée ne se modifie pas. Les modes Balistique et Facile ne sont pas détaillés ici.</p>
             </details>
-            <details>
+            <details data-kit="toolK4500">
+                <summary>Kestrel 4500 : mode opératoire</summary>
+                <p>Un appareil de mesure : vent et météo, sans calculateur. Il lit la même météo que le 5700 et garde ses propres réglages et relevés.</p>
+                <h4>Les touches</h4>
+                <ul>
+                    <li><b>Touche rouge ronde :</b> allume. Allumé, un appui court ouvre le menu ou revient en arrière ; maintenez 2 secondes pour éteindre.</li>
+                    <li><b>Flèches haut et bas :</b> passent d'une mesure à l'autre, puis aux 3 écrans personnalisés et à la date.</li>
+                    <li><b>Flèches gauche et droite :</b> valeur, mini/moyenne/maxi, courbe. Dans un menu, elles changent la valeur.</li>
+                    <li><b>Barre du milieu :</b> valide, ou ouvre le réglage de la mesure affichée.</li>
+                    <li><b>Appareil photo :</b> enregistre un relevé. <b>Demi-lune :</b> éclaire l'écran une minute, en rosé pour la nuit.</li>
+                </ul>
+                <h4>Mesurer le vent</h4>
+                <ol>
+                    <li>Sur <b>Wind Spd</b> (vitesse), allez à droite jusqu'à « Max / Avg » (maximum et moyenne).</li>
+                    <li>La barre démarre la mesure, l'arrête, puis l'efface. Laissez-la tourner une minute : elle couvre aussi le vent de travers, de face et le refroidissement.</li>
+                    <li><b>Direction</b> donne d'où vient le vent ; avec la boussole, là où vous pointez.</li>
+                    <li><b>Crosswnd</b> et <b>Headwnd</b> (travers et face) : la barre règle le cap de référence, à la main ou avec la boussole. Un vent arrière s'affiche en négatif.</li>
+                </ol>
+                <h4>Le reste</h4>
+                <ul>
+                    <li><b>Relevés :</b> il en fait un par heure tout seul. Cadence dans Memory Options. Sur la courbe, la barre affiche un curseur : gauche et droite parcourent les relevés.</li>
+                    <li><b>Baro et Altitude :</b> la barre règle l'altitude ou la pression de référence.</li>
+                    <li><b>Écrans personnalisés :</b> menu, User Screens, choisissez trois mesures par écran.</li>
+                    <li><b>Français :</b> menu, Language. <b>Boussole :</b> menu, System, Compass Cal. <b>Unités :</b> menu, Units.</li>
+                    <li>Il s'éteint seul après 15 minutes sans appui (menu, System, Auto Shtdwn).</li>
+                </ul>
+            </details>
+            <details data-kit="toolProtractor">
                 <summary>Le rapporteur</summary>
                 <ul>
                     <li>Outils, Rapporteur, « Afficher / masquer ».</li>
@@ -506,9 +560,9 @@
             <details>
                 <summary>Autres outils</summary>
                 <ul>
-                    <li><b>Dessin tactique :</b> « Crayon » à main levée, « Ligne » en touchant le départ puis l'arrivée. Touchez de nouveau l'outil actif pour pouvoir déplacer la carte.</li>
-                    <li><b>Fond de carte (overlay) :</b> posez l'image de votre terrain sur la carte. Les poignées la placent et la redimensionnent, le curseur règle son opacité.</li>
-                    <li><b>Tables de tir :</b> « Bleue » ou « Rouge » affiche la table, « Imprimer » la met sur papier.</li>
+                    <li data-kit="toolDraw"><b>Dessin tactique :</b> « Crayon » à main levée, « Ligne » en touchant le départ puis l'arrivée. Touchez de nouveau l'outil actif pour pouvoir déplacer la carte.</li>
+                    <li data-kit="toolOverlay"><b>Fond de carte (overlay) :</b> posez l'image de votre terrain sur la carte. Les poignées la placent et la redimensionnent, le curseur règle son opacité.</li>
+                    <li data-kit="toolTables"><b>Tables de tir :</b> « Bleue » ou « Rouge » affiche la table, « Imprimer » la met sur papier.</li>
                     <li><b>Audio :</b> active ou coupe les sons.</li>
                 </ul>
             </details>
@@ -517,6 +571,7 @@
                 <ul>
                     <li><b>Météo :</b> « Suivre » relève la vraie météo d'une ville, ou du terrain si le champ est vide, puis la met à jour toutes les 15 minutes. Elle peut aussi être saisie à la main.</li>
                     <li><b>Règles :</b> effets météo, vent vivant (rafales et variations), dispersion, révélation des pièces, contre-batterie.</li>
+                    <li><b>Vent et outils des équipes :</b> afficher le vent aux joueurs, ou leur retirer un Kestrel et d'autres outils, même en cours de partie. Avec le 4500 seul, une équipe mesure le vent mais n'a pas de calculateur.</li>
                     <li><b>Impacts et fumigènes :</b> nombre affiché et durée.</li>
                     <li><b>Obus spéciaux :</b> activer l'IEM et le toxique, régler leur zone, leur durée et le délai avant élimination.</li>
                     <li><b>Munitions :</b> obus par équipe et délai de recharge (0 = illimité).</li>

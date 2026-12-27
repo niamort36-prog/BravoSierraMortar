@@ -1,12 +1,15 @@
 /* ════════════════════════════════════════════════════════════
-   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v46)
+   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v47)
    ════════════════════════════════════════════════════════════ */
 
 /* ─────────── État global ─────────── */
 var mortars = [{ name: "81mm LLR", v0: 250 }, { name: "120mm RT", v0: 320 }];
-var shells  = [{ name: "HE", w: 4.2, disp: 1.0, tnt: 1.0 }, { name: "SMK", w: 3.8, disp: 1.5, tnt: 0.5 }];
+var shells  = [{ name: "HE", w: 4.2, disp: 1.0, tnt: 1.0 }, { name: "SMK", w: 3.8, disp: 1.5, tnt: 0.5, smoke: true }];
+const ARSENAL = { mortars: mortars, shells: shells };   // fournis d'origine, non supprimables
 var wData   = { s: 5, d: 45, t: 15, h: 50, p: 1013 };   // vent m/s, origine °, °C, humidité %, hPa
-var settings = { revealEnemy: false, counterBattery: false, decalMax: 30, decalTtl: 0 };
+var settings = { revealEnemy: false, counterBattery: false, decalMax: 30, decalTtl: 0, smokeMin: 3, cease: false, ammo: 0, reload: 0 };
+var fired = { blue: { n: 0, at: 0 }, red: { n: 0, at: 0 } };   // obus tirés et heure (serveur) du dernier
+var clockOffset = 0;                                           // horloge du serveur − horloge de l'appareil, en ms
 var teams = { blue: { pos: null, marker: null, lastShot: null }, red: { pos: null, marker: null, lastShot: null } };
 var currentSeed = null;
 var myIdentity = null;
@@ -21,7 +24,7 @@ var aimLayers = { blue: [], red: [] };
 var aimTimers = {};
 
 var imgOv = null, ancTL = null, ancBR = null, ancC = null;
-var toolMarker = null, toolImageSrc = null;
+var toolMarker = null, toolImageSrc = 'rapporteur.svg';   // remplaçable par une image importée
 var dm = null, tl = null, cl = null;
 var drawLayer = null;
 var lobbyScanner = null;
@@ -35,12 +38,14 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ 
 function fmtLatLng(p) { return p ? p.lat.toFixed(5) + ", " + p.lng.toFixed(5) : "--"; }
 function isOrganizer() { return myIdentity && (myIdentity.role === 'admin' || myIdentity.role === 'obs'); }
 
-/* Lien GPS : geo: sur mobile (ouvre l'appli GPS au choix), Google Maps sur PC */
+/* Lien GPS : Plans sur iPhone/iPad (geo: n'y est pas fiable), geo: sur Android (appli GPS au choix), Google Maps sur PC */
 function gpsUrl(lat, lng) {
-    const c = lat.toFixed(6) + ',' + lng.toFixed(6);
-    if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
-        return 'geo:' + c + '?q=' + c + '(Impact%20BSM)';
+    const c = lat.toFixed(6) + ',' + lng.toFixed(6), ua = navigator.userAgent;
+    // un iPad se présente comme un Mac : l'écran tactile le trahit
+    if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) {
+        return 'https://maps.apple.com/?ll=' + c + '&q=Impact%20BSM';
     }
+    if (/Android|Mobile/i.test(ua)) return 'geo:' + c + '?q=' + c + '(Impact%20BSM)';
     return 'https://maps.google.com/?q=' + c;
 }
 
@@ -56,7 +61,7 @@ function toast(msg, type) {
 }
 
 /* ═══════════════════ EFFETS SONORES ═══════════════════ */
-/* Synthèse Web Audio : aucun fichier nécessaire, fonctionne hors-ligne. */
+/* Web Audio : départ et explosion enregistrés, sifflement et alerte synthétisés. */
 
 const SFX = {
     ctx: null,
@@ -69,55 +74,51 @@ const SFX = {
         if (!this.enabled) return null;
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return null;
-        if (!this.ctx) { try { this.ctx = new AC(); } catch (e) { return null; } }
+        if (!this.ctx) { try { this.ctx = new AC(); } catch (e) { return null; } this.load(this.ctx, 'tir.mp3'); this.load(this.ctx, 'explosion.mp3'); }
         if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
         return this.ctx;
     },
 
-    noise(ctx, dur) {
-        const n = Math.ceil(ctx.sampleRate * dur);
-        const buf = ctx.createBuffer(1, n, ctx.sampleRate);
-        const d = buf.getChannelData(0);
-        for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
-        return buf;
+    /* Enregistrements, chargés dès le premier geste pour être prêts à temps.
+       Un échec de chargement sera retenté à la lecture suivante. */
+    samples: {},
+    load(ctx, file) {
+        if (!this.samples[file]) {
+            this.samples[file] = fetch(file)
+                .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+                .then(b => new Promise((ok, ko) => ctx.decodeAudioData(b, ok, ko)))
+                .catch(() => { this.samples[file] = null; });
+        }
+        return this.samples[file];
+    },
+    play(file, volume) {
+        const ctx = this.ensure(); if (!ctx) return;
+        const asked = Date.now();
+        this.load(ctx, file).then(buf => {
+            if (!buf || !this.enabled || Date.now() - asked > 1000) return;   // trop tard : pas de son décalé
+            const src = ctx.createBufferSource(), g = ctx.createGain();
+            src.buffer = buf;
+            g.gain.value = volume;
+            src.connect(g); g.connect(ctx.destination);
+            src.start();
+        });
     },
 
-    /* Départ du coup : « plonk » sec de tube de mortier —
-       claquement bref + résonance métallique du tube + souffle court */
-    fire() {
+    fire() { this.play('tir.mp3', this.vol.fire); },
+    /* Volume selon le TNT */
+    explode(tnt) { this.play('explosion.mp3', Math.min(1.0, 0.55 + (parseFloat(tnt) || 1) * 0.25) * this.vol.explode); },
+
+    /* Cessez-le-feu : trois coups de corne */
+    alarm() {
         const ctx = this.ensure(); if (!ctx) return;
-        const t = ctx.currentTime;
-        const v = this.vol.fire;
-        // 1) Claquement initial (transitoire très sec)
-        const crack = ctx.createBufferSource(); crack.buffer = this.noise(ctx, 0.1);
-        const cf = ctx.createBiquadFilter(); cf.type = 'bandpass';
-        cf.frequency.value = 1300; cf.Q.value = 0.8;
-        const cg = ctx.createGain();
-        cg.gain.setValueAtTime(0.9 * v, t); cg.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
-        crack.connect(cf); cf.connect(cg); cg.connect(ctx.destination);
-        crack.start(t); crack.stop(t + 0.12);
-        // 2) Résonance du tube (le « plonk » caractéristique)
-        const o = ctx.createOscillator(); o.type = 'sine';
-        o.frequency.setValueAtTime(170, t); o.frequency.exponentialRampToValueAtTime(65, t + 0.3);
-        const og = ctx.createGain();
-        og.gain.setValueAtTime(0.9 * v, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
-        o.connect(og); og.connect(ctx.destination);
-        o.start(t); o.stop(t + 0.5);
-        // Harmonique métallique discrète
-        const h = ctx.createOscillator(); h.type = 'triangle';
-        h.frequency.setValueAtTime(340, t); h.frequency.exponentialRampToValueAtTime(150, t + 0.2);
-        const hg = ctx.createGain();
-        hg.gain.setValueAtTime(0.22 * v, t); hg.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-        h.connect(hg); hg.connect(ctx.destination);
-        h.start(t); h.stop(t + 0.25);
-        // 3) Souffle bref
-        const puff = ctx.createBufferSource(); puff.buffer = this.noise(ctx, 0.35);
-        const pf = ctx.createBiquadFilter(); pf.type = 'lowpass';
-        pf.frequency.setValueAtTime(750, t); pf.frequency.exponentialRampToValueAtTime(130, t + 0.3);
-        const pg = ctx.createGain();
-        pg.gain.setValueAtTime(0.4 * v, t); pg.gain.exponentialRampToValueAtTime(0.001, t + 0.33);
-        puff.connect(pf); pf.connect(pg); pg.connect(ctx.destination);
-        puff.start(t); puff.stop(t + 0.4);
+        for (let i = 0; i < 3; i++) {
+            const t = ctx.currentTime + i * 0.7, o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = 'sawtooth'; o.frequency.value = 420;
+            g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.03);
+            g.gain.setValueAtTime(0.35, t + 0.45); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(t); o.stop(t + 0.6);
+        }
     },
 
     /* Sifflement de l'obus : glissando descendant + vibrato, programmé
@@ -141,46 +142,6 @@ const SFX = {
         o.start(t0); o.stop(t0 + durS + 0.05);
         lfo.start(t0); lfo.stop(t0 + durS + 0.05);
         return { stop() { try { o.stop(); lfo.stop(); g.disconnect(); } catch (e) {} } };
-    },
-
-    /* Explosion : crack initial très sec, puis souffle qui s'assombrit,
-       sub-basse et grondement d'écho — ampleur selon TNT */
-    explode(tnt) {
-        const ctx = this.ensure(); if (!ctx) return;
-        const t = ctx.currentTime;
-        const k = Math.min(1.0, 0.55 + (parseFloat(tnt) || 1) * 0.25) * this.vol.explode;
-        // 1) Crack initial (la « claque » de la détonation)
-        const cr = ctx.createBufferSource(); cr.buffer = this.noise(ctx, 0.09);
-        const crf = ctx.createBiquadFilter(); crf.type = 'lowpass'; crf.frequency.value = 5200;
-        const crg = ctx.createGain();
-        crg.gain.setValueAtTime(1.0 * k, t); crg.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-        cr.connect(crf); crf.connect(crg); crg.connect(ctx.destination);
-        cr.start(t); cr.stop(t + 0.1);
-        // 2) Corps du souffle, qui s'assombrit en s'éloignant
-        const src = ctx.createBufferSource(); src.buffer = this.noise(ctx, 2.2);
-        const f = ctx.createBiquadFilter(); f.type = 'lowpass';
-        f.frequency.setValueAtTime(1800, t); f.frequency.exponentialRampToValueAtTime(45, t + 1.8);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0.85 * k, t); g.gain.exponentialRampToValueAtTime(0.001, t + 2.0);
-        src.connect(f); f.connect(g); g.connect(ctx.destination);
-        src.start(t); src.stop(t + 2.2);
-        // 3) Sub-basse (onde de choc)
-        const o = ctx.createOscillator(); o.type = 'sine';
-        o.frequency.setValueAtTime(60, t); o.frequency.exponentialRampToValueAtTime(24, t + 1.1);
-        const g2 = ctx.createGain();
-        g2.gain.setValueAtTime(0.9 * k, t); g2.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
-        o.connect(g2); g2.connect(ctx.destination);
-        o.start(t); o.stop(t + 1.3);
-        // 4) Grondement d'écho retardé (réverbération du terrain)
-        const ec = ctx.createBufferSource(); ec.buffer = this.noise(ctx, 1.5);
-        const ef = ctx.createBiquadFilter(); ef.type = 'lowpass';
-        ef.frequency.setValueAtTime(300, t + 0.3); ef.frequency.exponentialRampToValueAtTime(55, t + 1.7);
-        const eg = ctx.createGain();
-        eg.gain.setValueAtTime(0.0001, t + 0.3);
-        eg.gain.exponentialRampToValueAtTime(0.28 * k, t + 0.55);
-        eg.gain.exponentialRampToValueAtTime(0.001, t + 1.8);
-        ec.connect(ef); ef.connect(eg); eg.connect(ctx.destination);
-        ec.start(t + 0.3); ec.stop(t + 1.9);
     }
 };
 
@@ -212,7 +173,8 @@ function notifyShot(shot) {
     if (!isOrganizer()) return;
     if (shot.by && myIdentity && shot.by === myIdentity.name) return;   // pas pour son propre tir
     const lat = shot.end.lat, lng = shot.end.lng;
-    const mapsUrl = 'https://maps.google.com/?q=' + lat.toFixed(6) + ',' + lng.toFixed(6);
+    const link = gpsUrl(lat, lng);   // une notification ne sait pas ouvrir geo:
+    const mapsUrl = link.startsWith('geo:') ? 'https://maps.google.com/?q=' + lat.toFixed(6) + ',' + lng.toFixed(6) : link;
     const title = 'TIR ' + TEAM_LABEL[shot.role] + ' — impact dans ' + Math.round(shot.time || 0) + ' s';
     const body = 'Impact : ' + lat.toFixed(5) + ', ' + lng.toFixed(5) + '\nToucher pour ouvrir dans le GPS';
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
@@ -234,24 +196,28 @@ function notifyShot(shot) {
 
 /* ═══════════════════ LOBBY ═══════════════════ */
 
-var pendingRole = 'blue';
+var pendingRole = 'admin';                  // poste choisi avec un code orga
+var teamCodes = {}, justCreated = false;    // teamCodes = { blue, red, orga }, reçus du serveur
+const CODE_LABEL = { blue: 'Équipe bleue', red: 'Équipe rouge', orga: 'Organisateurs', session: 'Session MapLink' };
+
+/* 6 caractères, sans I, O, 0 ni 1 : ils se dictent à la radio sans confusion */
+function newCode() {
+    const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    return Array.from(crypto.getRandomValues(new Uint8Array(6)), b => abc[b % 32]).join('');
+}
+
+/* Code tapé, ou contenu dans un lien d'invitation (…?code=ABC234) */
+function readCode(txt) {
+    const m = /[?&]code=([^&#]+)/.exec(txt);
+    return (m ? m[1] : txt).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
 
 function showSection(id) {
     document.querySelectorAll('.mode-section').forEach(el => el.classList.remove('active'));
     document.getElementById(id).classList.add('active');
 }
 
-function openCreateMenu() {
-    showSection('lobby-create');
-    currentSeed = Math.random().toString(36).substring(2, 8).toUpperCase();
-    document.getElementById('host-seed').innerText = currentSeed;
-    const qc = document.getElementById('qrcode-container');
-    qc.innerHTML = '';
-    try {
-        new QRCode(qc, { text: currentSeed, width: 128, height: 128 });
-        qc.style.display = 'block';
-    } catch (e) { qc.style.display = 'none'; }
-}
+function openCreateMenu() { showSection('lobby-create'); }
 
 function openJoinMenu() { showSection('lobby-join'); }
 
@@ -269,14 +235,25 @@ function selectRole(btn) {
 function submitCreate() {
     const pseudo = document.getElementById('create-pseudo').value.trim();
     if (!pseudo) return toast("Entrez un pseudo", "warn");
-    launchGame(currentSeed, pseudo, 'admin');
+    justCreated = true;
+    launchGame(newCode(), pseudo, 'admin');
 }
 
-function submitJoin() {
-    const s = document.getElementById('join-seed-input').value.trim().toUpperCase();
+/* Le code fixe la partie et le poste : bleu, rouge, ou organisateur (qui choisit admin ou observateur) */
+async function submitJoin() {
+    const code = readCode(document.getElementById('join-seed-input').value);
     const p = document.getElementById('join-pseudo').value.trim();
-    if (!s || !p) return toast("Code de session et pseudo requis", "warn");
-    launchGame(s, p, pendingRole);
+    if (!code || !p) return toast("Code et pseudo requis", "warn");
+    if (!window.BSMNet) return toast("Réseau indisponible : le code ne peut pas être vérifié", "err");
+    let found;
+    try { found = await window.BSMNet.lookup(code); }
+    catch (e) { return toast("Erreur réseau : code non vérifié, réessayez", "err"); }
+    if (!found) return toast("Code inconnu : vérifiez-le auprès de l'organisateur", "err");
+    if (found.session) return toast("C'est le code de session, réservé à MapLink : demandez un code d'équipe ou orga", "warn");
+    if (found.role) return launchGame(found.seed, p, found.role);
+    const poste = document.getElementById('join-role');
+    if (poste.hidden) { poste.hidden = false; return toast("Code organisateur reconnu : choisissez votre poste, puis Rejoindre", "ok"); }
+    launchGame(found.seed, p, pendingRole);
 }
 
 function startScanner() {
@@ -285,9 +262,10 @@ function startScanner() {
         document.getElementById('reader').style.display = 'block';
         lobbyScanner = new Html5QrcodeScanner("reader", { fps: 10, qrbox: 220 });
         lobbyScanner.render((txt) => {
-            document.getElementById('join-seed-input').value = txt.trim().toUpperCase();
+            document.getElementById('join-seed-input').value = readCode(txt);
+            document.getElementById('join-role').hidden = true;
             stopScanner();
-            toast("Code scanné : " + txt, "ok");
+            toast("Code scanné : " + readCode(txt), "ok");
         });
     } catch (e) { toast("Erreur d'accès caméra", "err"); }
 }
@@ -305,6 +283,12 @@ function setNetStatus(online) {
     el.classList.toggle('offline', !online);
 }
 setTimeout(() => { if (!window.BSMNet) setNetStatus(false); }, 4000);
+
+/* Ouvert par un lien d'invitation : le code est déjà rempli */
+if (/[?&]code=/.test(location.search)) {
+    openJoinMenu();
+    document.getElementById('join-seed-input').value = readCode(location.search);
+}
 
 function launchGame(seed, pseudo, role) {
     if (window.BSMNet) {
@@ -348,15 +332,16 @@ function enterGame(seed, pseudo, role, online) {
         if (sc) sc.checked = SFX.enabled;
         initNotifications();
         renderAimZones();
+        if (justCreated && online) openPanel('players-panel');   // les codes à partager
         if (!isMobile()) {
             [["fire-panel", "header-fire"], ["tools-panel", "header-tools"], ["players-panel", "header-pl"],
              ["logs-panel", "header-log"], ["settings-modal", "header-set"], ["data-modal", "header-data"],
-             ["range-table-modal", "header-rt"], ["kestrel-panel", "header-kestrel"]].forEach(p => makeDrag(p[0], p[1]));
+             ["range-table-modal", "header-rt"]].forEach(p => makeDrag(p[0], p[1]));
         }
     }, 350);
 
     const roleTxt = role === 'admin' ? "ADMIN" : (role === 'obs' ? "OBSERVATEUR" : "CDT " + TEAM_LABEL[role]);
-    toast("Session " + seed + " — " + pseudo + " [" + roleTxt + "]", "ok");
+    toast(pseudo + " [" + roleTxt + "]", "ok");
 }
 
 function showHud() {
@@ -366,22 +351,69 @@ function showHud() {
     document.getElementById('hud-mode').textContent = isOnlineGame ? 'En direct' : 'Local';
     document.getElementById('hud-name').textContent = myIdentity.name;
     document.getElementById('hud-role').textContent = role;
-    document.getElementById('hud-code').textContent = currentSeed;
+    document.getElementById('cease-btn').hidden = !isOrganizer();
+    showHudCode();
     updateWindUI();
+}
+
+/* Trois codes à partager (bleu, rouge, orga). Le code de session, lui, identifie la partie :
+   il sert seulement à la relier dans BSE MapLink et ne permet pas d'y entrer.
+   shortcut: les codes évitent l'erreur et la curiosité, pas un joueur qui fouille la base Firebase ;
+   pour l'empêcher vraiment, il faudra des comptes et des règles de sécurité côté serveur. */
+function codeOf(k) { return k === 'session' ? currentSeed : (teamCodes[k] || ''); }
+
+function applyTeamCodes(codes) {
+    if (['blue', 'red', 'orga'].every(k => codes[k] === teamCodes[k])) return;
+    teamCodes = codes;
+    renderSessionInfo();
+    showHudCode();
+}
+
+/* Un commandant voit le code de son équipe ; un organisateur, l'accès à tous les codes */
+function showHudCode() {
+    const b = document.getElementById('hud-code');
+    b.style.display = isOnlineGame ? '' : 'none';
+    b.textContent = isOrganizer() ? 'CODES' : codeOf(myIdentity.role);
 }
 
 function renderSessionInfo() {
     const box = document.getElementById('session-info');
     if (!box) return;
-    box.innerHTML =
-        '<div class="lbl">Code de session · ' + (isOnlineGame ? 'EN LIGNE' : 'LOCAL') + '</div>' +
-        '<div class="code" onclick="copySessionCode()" title="Copier">' + esc(currentSeed) + '</div>' +
-        '<div id="session-qr"></div>';
-    try { new QRCode(document.getElementById('session-qr'), { text: currentSeed, width: 90, height: 90 }); }
-    catch (e) { document.getElementById('session-qr').style.display = 'none'; }
+    if (!isOnlineGame) { box.innerHTML = '<div class="lbl">Partie locale : aucun code à partager</div>'; return; }
+    const keys = isOrganizer() ? ['blue', 'red', 'orga', 'session'] : [myIdentity.role];
+    box.innerHTML = keys.map(k =>
+        '<div class="code-row"><div class="lbl">Code · ' + CODE_LABEL[k] + '</div>' +
+        '<button class="code code-' + k + '" onclick="copyCode(\'' + k + '\')" title="Copier le code">' + esc(codeOf(k) || '…') + '</button>' +
+        (k === 'session' ? '<p class="hint">À saisir dans BSE MapLink pour relier la partie. Il ne permet pas de la rejoindre.</p>' :
+            '<div class="btn-row"><button class="action-btn" onclick="shareCode(\'' + k + '\')">Partager</button>' +
+            '<button class="action-btn" onclick="showQR(\'' + k + '\')">QR code</button></div>') +
+        (k === 'orga' ? '<p class="hint">Donne accès à tout : à réserver aux organisateurs.</p>' : '') +
+        '</div>').join('') + '<div id="session-qr"></div>';
 }
 
-function copySessionCode() { copyText(currentSeed, "Code copié : " + currentSeed); }
+function joinUrl(k) { return location.origin + location.pathname + '?code=' + codeOf(k); }
+
+function copyCode(k) { copyText(codeOf(k), "Code copié · " + CODE_LABEL[k]); }
+
+function shareCode(k) {
+    if (!codeOf(k)) return;
+    const text = 'B.S.M. · ' + CODE_LABEL[k] + ' · code ' + codeOf(k) + '\n' + joinUrl(k);
+    if (navigator.share) navigator.share({ text: text }).catch(() => {});
+    else copyText(text, "Invitation copiée · " + CODE_LABEL[k]);
+}
+
+/* Un seul QR à la fois, avec son nom ; un second appui le masque */
+function showQR(k) {
+    const box = document.getElementById('session-qr');
+    const same = box.dataset.k === k;
+    box.innerHTML = '';
+    box.dataset.k = '';
+    if (same || !codeOf(k)) return;
+    if (typeof QRCode === 'undefined') return toast("QR code indisponible hors-ligne", "err");
+    box.dataset.k = k;
+    new QRCode(box, { text: joinUrl(k), width: 180, height: 180 });
+    box.insertAdjacentHTML('beforeend', '<div>' + CODE_LABEL[k] + '</div>');
+}
 
 function playerRowHTML(pl) {
     const role = pl.role || 'obs';
@@ -393,10 +425,9 @@ function playerRowHTML(pl) {
 var map = null;
 try {
     map = L.map('map', { zoomControl: false }).setView([46.6, 1.88], 6);
-    var lyTact = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OSM &copy; CARTO', maxZoom: 20 }).addTo(map);
-    var lySat  = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: '&copy; Esri', maxZoom: 19 });
+    var lySat  = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: '&copy; Esri', maxZoom: 19 }).addTo(map);
     var lyTopo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution: '&copy; OSM &copy; OpenTopoMap', maxZoom: 17 });
-    L.control.layers({ "Tactique": lyTact, "Satellite": lySat, "Topo": lyTopo }, null, { position: 'bottomleft' }).addTo(map);
+    L.control.layers({ "Satellite": lySat, "Topo": lyTopo }, null, { position: 'bottomleft' }).addTo(map);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     map.createPane('superPane');
     map.getPane('superPane').style.zIndex = 700;
@@ -504,7 +535,7 @@ function computeAim(t) {
     let imp = getDest(pos, ((az % 360) + 360) % 360, dist);
     if (drift > 0) imp = getDest(imp, (wData.d + 180) % 360, drift);
     const dispOn = document.getElementById('enable-dispersion').checked;
-    const ring = (dispOn ? dist * 0.013 * (parseFloat(s.disp) || 1.0) : 0) + (parseFloat(s.tnt) || 1.0) * 20;
+    const ring = (dispOn ? dist * 0.013 * (parseFloat(s.disp) || 1.0) : 0) + effectRadius(s);
     return {
         lat: imp.lat, lng: imp.lng,
         dist: Math.round(dist), time: Math.round(time * 10) / 10,
@@ -516,6 +547,7 @@ function computeAim(t) {
 function sendAimUpdate(t) {
     if (!myIdentity || !canControl(t)) return;
     const aim = computeAim(t);   // null si position/paramètres incomplets → efface la visée
+    ownAim[t] = aim && aim.updatedAt;
     if (isOnlineGame && window.BSMNet) window.BSMNet.sendAim(t, aim);
     else { aimData[t] = aim; renderAimZones(); }
 }
@@ -525,8 +557,13 @@ function queueAim(t) {
     aimTimers[t] = setTimeout(() => sendAimUpdate(t), 350);
 }
 
+/* Météo ou règles changées : recalcule la visée en cours si c'est cet appareil qui l'a envoyée.
+   Sans ce contrôle, un admin remplacerait celle du commandant par ses propres réglages. */
+var ownAim = {};
 function refreshOwnAims() {
-    ['blue', 'red'].forEach(t => { if (myIdentity && canControl(t)) queueAim(t); });
+    ['blue', 'red'].forEach(t => {
+        if (ownAim[t] && aimData && aimData[t] && aimData[t].updatedAt === ownAim[t]) queueAim(t);
+    });
 }
 
 function renderAimZones() {
@@ -572,16 +609,36 @@ function setPos(t) {
     if (isMobile()) closeAllPanels();
     toast("Touchez la carte pour placer le mortier " + TEAM_LABEL[t]);
     document.getElementById('map').style.cursor = "crosshair";
-    map.once('click', function (e) {
-        const pos = { lat: e.latlng.lat, lng: e.latlng.lng };
-        teams[t].pos = pos;
-        renderTeamMarker(t);
-        updatePosDisplay(t);
-        document.getElementById('map').style.cursor = "";
-        if (isOnlineGame && window.BSMNet) window.BSMNet.sendPos(t, pos);
-        sendAimUpdate(t);
-        toast("Mortier " + TEAM_LABEL[t] + " en position", "ok");
-    });
+    if (posPick) map.off('click', posPick);
+    posPick = e => placeMortar(t, { lat: e.latlng.lat, lng: e.latlng.lng });
+    map.once('click', posPick);
+}
+
+var posPick = null;   // clic sur la carte attendu par setPos
+function placeMortar(t, pos, detail) {
+    if (posPick) { map.off('click', posPick); posPick = null; }
+    document.getElementById('map').style.cursor = "";
+    teams[t].pos = pos;
+    renderTeamMarker(t);
+    updatePosDisplay(t);
+    if (isOnlineGame && window.BSMNet) window.BSMNet.sendPos(t, pos);
+    sendAimUpdate(t);
+    toast("Mortier " + TEAM_LABEL[t] + " en position" + (detail || ""), "ok");
+}
+
+/* Place le mortier là où se trouve le téléphone */
+function setPosGPS(t) {
+    if (!canControl(t)) return toast("Vous ne contrôlez pas l'équipe " + TEAM_LABEL[t], "err");
+    if (!navigator.geolocation) return toast("Pas de GPS sur cet appareil", "err");
+    toast("Recherche de votre position…");
+    navigator.geolocation.getCurrentPosition(p => {
+        const m = Math.round(p.coords.accuracy);
+        if (m > 100) return toast("Position trop imprécise (± " + m + " m) : placez le mortier sur la carte", "err");   // ordinateur sans GPS
+        const pos = { lat: p.coords.latitude, lng: p.coords.longitude };
+        placeMortar(t, pos, " (± " + m + " m)");
+        map.setView([pos.lat, pos.lng], Math.max(map.getZoom(), 17));
+    }, e => toast(e.code === 1 ? "Position refusée : autorisez-la pour ce site dans le navigateur" : "Position introuvable : réessayez à découvert", "err"),
+    { enableHighAccuracy: true, timeout: 20000 });
 }
 
 function renderTeamMarker(t) {
@@ -602,10 +659,72 @@ function updatePosDisplay(t) {
     if (el) el.innerText = fmtLatLng(teams[t].pos);
 }
 
+/* ═══════════ CESSEZ-LE-FEU, MUNITIONS, RECHARGEMENT ═══════════ */
+/* shortcut: contrôlé sur l'appareil du tireur ; deux appareils d'une même équipe qui tirent au même
+   instant peuvent dépasser d'un obus. Il faudrait une transaction Firebase pour l'exclure. */
+
+function ammoLeft(t) { return settings.ammo > 0 ? Math.max(0, settings.ammo - fired[t].n) : Infinity; }
+
+function reloadLeft(t) {   // secondes
+    const s = settings.reload - (Date.now() + clockOffset - fired[t].at) / 1000;
+    return Math.ceil(Math.max(0, Math.min(settings.reload, s)));
+}
+
+/* Ce qui empêche l'équipe de tirer, ou '' */
+function fireBlock(t) {
+    if (settings.cease) return "Cessez-le-feu";
+    if (!ammoLeft(t)) return "Plus d'obus";
+    return reloadLeft(t) ? "Recharge " + reloadLeft(t) + " s" : '';
+}
+
+function updateFireUI() {
+    ['blue', 'red'].forEach(t => {
+        const stop = fireBlock(t);
+        document.getElementById(t + '-fire').disabled = !!stop;
+        document.getElementById(t + '-fire-lbl').textContent = stop || 'Feu';
+        document.getElementById(t + '-ammo').textContent = settings.ammo > 0 ? 'Obus restants : ' + ammoLeft(t) + ' / ' + settings.ammo : '';
+    });
+}
+setInterval(() => { if (settings.reload > 0) updateFireUI(); }, 500);
+
+/* Compteurs reçus du réseau ou tenus en local ; null = munitions rechargées */
+function applyFired(d) {
+    let refilled = false;
+    ['blue', 'red'].forEach(t => {
+        const f = (d && d[t]) || {};
+        if ((f.n || 0) < fired[t].n && canControl(t)) refilled = true;
+        fired[t] = { n: f.n || 0, at: f.at || 0 };
+    });
+    if (refilled && settings.ammo > 0) toast("Munitions rechargées", "ok");
+    updateFireUI();
+}
+
+function refillAmmo() {
+    if (isOnlineGame && window.BSMNet) window.BSMNet.refillAmmo();
+    else applyFired(null);
+}
+
+/* Les obus tirés avant que la limite existe ne comptent pas */
+function setAmmo(n) {
+    if (!settings.ammo && n > 0) refillAmmo();
+    updateSettings('ammo', n);
+}
+
+/* Arrêt immédiat ; la reprise, elle, demande confirmation */
+function toggleCease() {
+    if (!isOrganizer()) return;
+    const on = !settings.cease;
+    if (!on && !confirm("Reprendre les tirs pour tout le monde ?")) return;
+    updateSettings('cease', on);
+    if (isOnlineGame && window.BSMNet) window.BSMNet.log(on ? "CESSEZ-LE-FEU" : "REPRISE DES TIRS", "Par " + myIdentity.name);
+}
+
 /* ═══════════════ TIR & BALISTIQUE ═══════════════ */
 
 function fire(t) {
     if (!canControl(t)) return toast("Vous ne contrôlez pas l'équipe " + TEAM_LABEL[t], "err");
+    const stop = fireBlock(t);
+    if (stop) return toast("Tir impossible : " + stop, "warn");
     if (!teams[t].pos) return toast("Placez d'abord le mortier " + TEAM_LABEL[t], "warn");
 
     const m = mortars[+document.getElementById(t + '-mortar').value];
@@ -648,6 +767,7 @@ function fire(t) {
         firedAt: Date.now(),
         by: myIdentity ? myIdentity.name : '?'
     };
+    if (s.smoke) { shot.smoke = true; shot.wind = { s: +wData.s || 0, d: +wData.d || 0 }; }   // vent du tir : même fumée chez tous
 
     teams[t].lastShot = {
         dist: fd, hMax: hMax, time: time, drift: drift,
@@ -668,6 +788,8 @@ function fire(t) {
         window.BSMNet.sendShot(shot);   // l'écouteur réseau déclenchera l'animation
     } else {
         ingestShot('local-' + (++localShotSeq), shot);
+        fired[t] = { n: fired[t].n + 1, at: Date.now() };
+        updateFireUI();
     }
 
     if (isMobile()) closeAllPanels();
@@ -729,65 +851,70 @@ function renderShot(key) {
     }
 }
 
-/* Tir terminé : trajectoire (si visible) + décalque de brûlure + zone d'impact */
+/* Tir terminé : trajectoire (si visible) + cratère ou fumée + zone d'impact */
 function drawStaticShot(key, s) {
     const c = teamColor(s.role);
     const layers = [];
     if (canSeeTeam(s.role)) {
         layers.push(L.polyline([s.start, s.end], { color: c, dashArray: '8,10', weight: 3, opacity: 0.75, pane: 'superPane' }).addTo(map));
     }
-    const decal = makeDecal(s);
-    if (decal) layers.push(decal);
-    layers.push(L.circle(s.end, {
-        color: c, fillColor: c, fillOpacity: 0.12,
-        radius: (s.tnt || 1.0) * 20, weight: 2, pane: 'superPane'
+    const ground = s.smoke ? makeSmoke(s) : makeDecal(s);
+    if (ground) layers.push(ground);
+    const w = smokeWind(s), r = effectRadius(s) * (w ? 1.25 : 1);   // avec du vent, le cercle entoure la traînée
+    layers.push(L.circle(w ? getDest(s.end, (w.d + 180) % 360, r) : s.end, {
+        color: c, fill: false,
+        radius: r, weight: 2, pane: 'superPane'
     }).addTo(map));
     shotRender[key] = { layers: layers, done: true };
 }
 
-/* Décalque de brûlure au sol : SVG généré, dimensionné en mètres
-   (il suit donc le zoom de la carte), rotation déterministe par tir. */
-function makeDecal(s) {
-    try {
-        const r = (s.tnt || 1.0) * 20 * 1.7;   // un peu plus large que la zone d'effet
-        const lat = s.end.lat, lng = s.end.lng;
-        const dLat = r / 111320;
-        const dLng = r / (111320 * Math.cos(lat * Math.PI / 180));
-        const bounds = [[lat - dLat, lng - dLng], [lat + dLat, lng + dLng]];
-        const rot = (s.firedAt || 0) % 360;
-        return L.imageOverlay(decalDataURI(rot), bounds, { opacity: 0.85, interactive: false, pane: 'superPane' }).addTo(map);
-    } catch (e) { return null; }
+/* Rayon d'effet en mètres. shortcut: MapLink calcule le sien (20 m par unité de TNT) et ignore le fumigène */
+function effectRadius(s) { return (parseFloat(s.tnt) || 1) * (s.smoke ? 80 : 20); }
+
+/* Vent qui couche la fumée de ce tir, à partir de 1 m/s ; sinon null */
+function smokeWind(s) { return s.smoke && s.wind && s.wind.s >= 1 ? s.wind : null; }
+
+function squareBounds(pt, r) {
+    const dLat = r / 111320, dLng = dLat / Math.cos(pt.lat * Math.PI / 180);
+    return [[pt.lat - dLat, pt.lng - dLng], [pt.lat + dLat, pt.lng + dLng]];
 }
 
-var _decalCache = {};
-function decalDataURI(rot) {
-    const cacheKey = Math.round(rot / 30);     // 12 variantes suffisent
-    if (_decalCache[cacheKey]) return _decalCache[cacheKey];
-    // Éclats irréguliers autour d'un cœur sombre
-    const lens = [46, 34, 42, 30, 47, 33, 40, 36, 44, 31, 38, 45];
-    let streaks = '';
-    for (let i = 0; i < lens.length; i++) {
-        const a = (i * 30 + rot * 0.5) * Math.PI / 180;
-        const L1 = lens[i], w = 3.4;
-        const x1 = 50 + Math.cos(a) * L1, y1 = 50 + Math.sin(a) * L1;
-        const px = 50 + Math.cos(a + Math.PI / 2) * w, py = 50 + Math.sin(a + Math.PI / 2) * w;
-        const qx = 50 + Math.cos(a - Math.PI / 2) * w, qy = 50 + Math.sin(a - Math.PI / 2) * w;
-        streaks += '<polygon points="' + px.toFixed(1) + ',' + py.toFixed(1) + ' ' + x1.toFixed(1) + ',' + y1.toFixed(1) + ' ' + qx.toFixed(1) + ',' + qy.toFixed(1) + '" fill="#050505" opacity="0.55"/>';
-    }
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
-        + '<defs><radialGradient id="c" cx="50%" cy="50%" r="50%">'
-        + '<stop offset="0%" stop-color="#000000" stop-opacity="0.95"/>'
-        + '<stop offset="35%" stop-color="#0a0a0a" stop-opacity="0.8"/>'
-        + '<stop offset="70%" stop-color="#141414" stop-opacity="0.35"/>'
-        + '<stop offset="100%" stop-color="#141414" stop-opacity="0"/>'
-        + '</radialGradient></defs>'
-        + '<g transform="rotate(' + (rot % 360) + ' 50 50)">'
-        + streaks
-        + '<circle cx="50" cy="50" r="34" fill="url(#c)"/>'
-        + '</g></svg>';
-    const uri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-    _decalCache[cacheKey] = uri;
-    return uri;
+/* Fumigène : [vue de la planche, apparition, durée, disparition, durée, échelle de → à], en secondes depuis
+   l'impact, ou avant la fin si négatif. Vue null = fumée établie, qui bouillonne en boucle (.smoke b). */
+const SMOKE = [
+    [0, 0, 0.4, 2.6, 0.6, 0.5, 1.6], [1, 1.6, 1, 4.9, 0.7, 0.6, 1.4], [2, 3.8, 1.1, 8, 0.8, 0.75, 1.2],
+    [null, 6.4, 1.6, -17, 5, 0.88, 1],
+    [3, -20, 5, -11, 6, 1, 1.05], [4, -13, 5, -6, 4, 1, 1.06], [5, -7, 3, -3, 3, 1, 1.04]
+];
+
+/* Les délais négatifs calent l'animation sur l'heure de l'impact, pour qui arrive en cours de route.
+   null = déjà dissipée. */
+function makeSmoke(s) {
+    const age = Math.max(0, (Date.now() - (s.firedAt || 0)) / 1000 - (s.time || 0)), life = settings.smokeMin * 60;
+    if (age >= life) return null;
+    // Avec du vent : traînée partant de l'impact, 2,5 fois plus longue que le rayon du nuage
+    const wind = smokeWind(s), r = effectRadius(s);
+    const el = document.createElement('div');
+    el.innerHTML = '<div class="smoke' + (wind ? ' windy" style="transform:rotate(' + (+wind.d + 90) + 'deg)' : '') + '">' + SMOKE.map(([view, from, fadeIn, to, fadeOut, s0, s1]) => {
+        const a = from < 0 ? life + from : from, b = to < 0 ? life + to : to;
+        const style = 'animation-duration:' + [fadeIn, fadeOut, view === null ? 4 : b + fadeOut - a].map(x => x.toFixed(2) + 's').join() +
+            ';animation-delay:' + [a, b, a].map(x => (x - age).toFixed(2) + 's').join() + ';--s0:' + s0 + ';--s1:' + s1;
+        return view === null ? '<b style="' + style + '"><i></i><i></i><i></i></b>' : '<i style="' + style + ';background-position:' + view * 20 + '% 0"></i>';
+    }).join('') + '</div>';
+    // Part de la planche occupée par la fumée établie : 85 % de la largeur sans vent, 89 % avec
+    const cloud = L.svgOverlay(el, squareBounds(s.end, wind ? r * 2.5 / 0.89 : r / 0.85), { pane: 'superPane' }).addTo(map);
+    setTimeout(() => map.removeLayer(cloud), (life - age) * 1000);
+    return cloud;
+}
+
+/* Cratère au sol : une des 3 images, dimensionnée en mètres (elle suit le zoom). L'image et la rotation
+   dépendent de l'heure du tir : tous les joueurs voient le même. */
+function makeDecal(s) {
+    const t = s.firedAt || 0;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.innerHTML = '<image href="cratere-' + t % 3 + '.webp" width="100" height="100" transform="rotate(' + t % 360 + ' 50 50)"/>';
+    return L.svgOverlay(svg, squareBounds(s.end, DECAL_RADIUS(s.tnt)), { pane: 'superPane' }).addTo(map);
 }
 
 /* Limites d'affichage des impacts (réglage admin) : nombre max + durée de vie.
@@ -861,6 +988,25 @@ function updateCBZones() {
 
 /* Tir en vol : projectile animé en temps réel (durée = temps de vol simulé).
    Si l'équipe adverse est masquée, seul l'impact final est montré. */
+/* Obus vu du dessus, au temps p du vol (0 → 1) : pointe à la montée, profil au sommet, queue à la descente.
+   Assiette (degrés) de chacune des 7 vues de obus.webp, dont la pointe est en haut. */
+const SHELL_VIEWS = [90, 75, 58, 30, 0, -50, -90];
+new Image().src = 'obus.webp';
+new Image().src = 'depart.webp';
+new Image().src = 'fumee.webp';
+new Image().src = 'fumee-vent.webp';
+function shellPose(s, p) {
+    const rd = Math.PI / 180;
+    const pitch = Math.atan(Math.tan((s.el || 60) * rd) * (1 - 2 * p)) / rd;
+    let view = 0;
+    SHELL_VIEWS.forEach((v, i) => { if (Math.abs(v - pitch) < Math.abs(SHELL_VIEWS[view] - pitch)) view = i; });
+    return {
+        view: view,
+        cap: Math.atan2((s.end.lng - s.start.lng) * Math.cos(s.start.lat * rd), s.end.lat - s.start.lat) / rd,
+        scale: 0.7 + 8 * p * (1 - p)   // plus gros en altitude
+    };
+}
+
 function animateShot(key, s, elapsed0) {
     const c = teamColor(s.role);
     const seeTraj = canSeeTeam(s.role);
@@ -875,6 +1021,15 @@ function animateShot(key, s, elapsed0) {
             interactive: false, pane: 'superPane'
         }).addTo(map);
         layers.push(trace, proj);
+        // Détonation au mortier, seulement pour qui voit la trajectoire : elle trahirait la position
+        if (elapsed0 < 1200) {
+            const flash = L.marker(s.start, {
+                icon: L.divIcon({ className: 'muzzle', iconSize: [100, 100], iconAnchor: [50, 50] }),
+                interactive: false, pane: 'superPane', zIndexOffset: 10000
+            }).addTo(map);
+            layers.push(flash);
+            setTimeout(() => map.removeLayer(flash), 1400);
+        }
     }
 
     const rec = shotRender[key] = { layers: layers, raf: null, iv: null, timeout: null, sfx: null, done: false };
@@ -903,7 +1058,7 @@ function animateShot(key, s, elapsed0) {
         if (tdvSpan) tdvSpan.innerText = s.time.toFixed(1) + " s";
         rec.timeout = setTimeout(() => {
             if (allShots[key]) { disposeShot(key); drawStaticShot(key, s); }
-        }, 1250);
+        }, s.smoke ? 0 : 1250);
     }
 
     function frame() {
@@ -914,12 +1069,14 @@ function animateShot(key, s, elapsed0) {
 
         if (seeTraj && proj) {
             proj.setLatLng([lat, lng]);
-            // Altitude parabolique normalisée → échelle du projectile
-            const h = 4 * p * (1 - p);
             const shellEl = proj.getElement();
             if (shellEl) {
                 const sh = shellEl.querySelector('.proj-shell');
-                if (sh) sh.style.transform = 'scale(' + (0.7 + h * 2.0).toFixed(2) + ')';
+                if (sh) {
+                    const o = shellPose(s, p);
+                    sh.style.backgroundPosition = (o.view * 100 / 6).toFixed(3) + '% 0';
+                    sh.style.transform = 'rotate(' + o.cap.toFixed(1) + 'deg) scale(' + o.scale.toFixed(2) + ')';
+                }
             }
             if (p - lastTraceP >= 0.02 && trace) { trace.addLatLng([lat, lng]); lastTraceP = p; }
         }
@@ -935,16 +1092,23 @@ function animateShot(key, s, elapsed0) {
     rec.iv = setInterval(() => { if (progress() >= 1) finalize(); }, 500);
 }
 
-/* Explosion : visible et audible par tout le monde (flash + onde de choc) */
+/* Explosion : visible et audible par tout le monde. explosion.webp = 30 images (6 × 5), jouées une fois en 3 s.
+   Taille : celle du cratère et de ses projections, donc proportionnelle au TNT et au zoom, avec un minimum visible de loin. */
+const DECAL_RADIUS = tnt => (tnt || 1) * 20 * 1.7;   // m, un peu plus large que la zone d'effet
+new Image().src = 'explosion.webp';                  // déjà chargée au premier impact
+
+function boomSize(s, zoom) {
+    const mPerPx = 156543.034 * Math.cos(s.end.lat * Math.PI / 180) / Math.pow(2, zoom);
+    return Math.max(Math.min(200, 60 + (s.tnt || 1) * 40), 2 * DECAL_RADIUS(s.tnt) / mPerPx);
+}
+
 function explodeAt(s) {
+    if (s.smoke) return SFX.play('explosion.mp3', 0.2 * SFX.vol.explode);   // éclatement sourd, sans flammes
     SFX.explode(s.tnt);
-    const px = Math.max(50, Math.min(140, 50 + (s.tnt || 1) * 40));
-    const icon = L.divIcon({
-        className: 'boom', iconSize: [px, px], iconAnchor: [px / 2, px / 2],
-        html: '<div class="ring"></div><div class="flash"></div><div class="core"></div>'
-    });
-    const mk = L.marker(s.end, { icon: icon, interactive: false, pane: 'superPane' }).addTo(map);
-    setTimeout(() => { try { map.removeLayer(mk); } catch (e) {} }, 1300);
+    const px = boomSize(s, map.getZoom());   // shortcut: fixée à l'impact, un zoom pendant les 3 s ne la change pas
+    const icon = L.divIcon({ className: 'boom', iconSize: [px, px], iconAnchor: [px / 2, px / 2] });
+    const mk = L.marker(s.end, { icon: icon, interactive: false, pane: 'superPane', zIndexOffset: 10000 }).addTo(map);
+    setTimeout(() => { try { map.removeLayer(mk); } catch (e) {} }, 3000);
 }
 
 function adminClearShots() {
@@ -960,7 +1124,7 @@ function updateLists() {
         const mS = document.getElementById(t + '-mortar');
         if (mS) { const cur = mS.value; mS.innerHTML = ""; mortars.forEach((m, i) => mS.innerHTML += '<option value="' + i + '">' + esc(m.name) + ' (' + esc(m.v0) + ' m/s)</option>'); if (cur && mortars[+cur]) mS.value = cur; }
         const sS = document.getElementById(t + '-shell');
-        if (sS) { const cur = sS.value; sS.innerHTML = ""; shells.forEach((s, i) => sS.innerHTML += '<option value="' + i + '">' + esc(s.name) + '</option>'); if (cur && shells[+cur]) sS.value = cur; }
+        if (sS) { const cur = sS.value; sS.innerHTML = ""; shells.forEach((s, i) => sS.innerHTML += '<option value="' + i + '">' + esc(s.name) + (s.smoke ? ' · fumigène' : '') + '</option>'); if (cur && shells[+cur]) sS.value = cur; }
     });
 }
 
@@ -1025,7 +1189,7 @@ function updateSettings(key, val) {
 function applySetting(key, val) {
     if (key === 'weather') { const cb = document.getElementById('enable-weather'); if (cb) cb.checked = !!val; refreshOwnAims(); }
     if (key === 'dispersion') { const cb = document.getElementById('enable-dispersion'); if (cb) cb.checked = !!val; refreshOwnAims(); }
-    if (key === 'revealEnemy') {
+    if (key === 'revealEnemy' && settings.revealEnemy !== !!val) {   // les réglages reviennent tous à chaque changement
         settings.revealEnemy = !!val;
         const cb = document.getElementById('enable-reveal'); if (cb) cb.checked = !!val;
         applyVisibility();
@@ -1052,17 +1216,69 @@ function applySetting(key, val) {
         const el = document.getElementById('set-decal-ttl'); if (el) el.value = settings.decalTtl;
         enforceShotLimits();
     }
+    if (key === 'smokeMin' && settings.smokeMin !== val) {
+        settings.smokeMin = Math.max(1, parseFloat(val) || 3);
+        document.getElementById('set-smoke').value = settings.smokeMin;
+        Object.keys(allShots).forEach(k => {
+            if (allShots[k].smoke && shotRender[k] && shotRender[k].done) { disposeShot(k); drawStaticShot(k, allShots[k]); }
+        });
+    }
+    if (key === 'ammo' || key === 'reload') {
+        settings[key] = Math.max(0, parseInt(val) || 0);
+        document.getElementById('set-' + key).value = settings[key];
+        updateFireUI();
+    }
+    if (key === 'cease' && settings.cease !== !!val) {
+        settings.cease = !!val;
+        document.body.classList.toggle('cease', settings.cease);
+        document.getElementById('cease-btn').textContent = val ? "Reprendre les tirs" : "Cessez-le-feu";
+        updateFireUI();
+        toast(val ? "CESSEZ-LE-FEU : tous les tirs sont bloqués" : "Reprise des tirs", val ? "err" : "ok");
+        if (val) { SFX.alarm(); if (navigator.vibrate) navigator.vibrate([600, 200, 600, 200, 600]); }
+    }
 }
 
 /* ═══════════════ ARSENAL ═══════════════ */
+
+/* Liste d'origine + ajouts de l'admin (reconnaissables à leur clé). Chaque équipe garde son choix, retrouvé par son nom. */
+function setArsenal(type, added) {
+    const isM = type === 'mortars', old = arsenalOf(type), list = ARSENAL[type].slice();
+    added.forEach(x => { if (x && x.name && !list.some(y => y.name === x.name)) list.push(x); });
+    const picks = ['blue', 'red'].map(t => [t, document.getElementById(t + (isM ? '-mortar' : '-shell'))]).map(([t, el]) => [t, el, old[+el.value]]);
+    if (isM) mortars = list; else shells = list;
+    updateLists();
+    picks.forEach(([t, el, was]) => {
+        const i = was ? list.findIndex(x => x.name === was.name) : 0;
+        el.value = String(Math.max(0, i));
+        if (i < 0 && myIdentity && canControl(t)) toast("« " + was.name + " » a été supprimé : l'équipe " + TEAM_LABEL[t] + " passe sur « " + list[0].name + " »", "warn");
+    });
+    refreshOwnAims();
+    document.getElementById(type + '-added').innerHTML = list.filter(x => x.key).map(x =>
+        '<div class="player-row"><span>' + esc(x.name) + '</span><button class="close-btn" aria-label="Supprimer ' + esc(x.name) + '" data-key="' + esc(x.key) +
+        '" onclick="removeArsenal(\'' + type + '\', this.dataset.key)">' + icon('trash') + '</button></div>').join('');
+}
+
+function arsenalOf(type) { return type === 'mortars' ? mortars : shells; }
+
+function addArsenal(type, obj) {
+    if (isOnlineGame && window.BSMNet) window.BSMNet.addArsenal(type, obj);
+    else setArsenal(type, arsenalOf(type).filter(x => x.key).concat({ ...obj, key: 'local-' + Date.now() }));
+}
+
+function removeArsenal(type, key) {
+    const x = arsenalOf(type).find(y => y.key === key);
+    if (!x || !confirm("Supprimer « " + x.name + " » pour tout le monde ?")) return;
+    if (isOnlineGame && window.BSMNet) window.BSMNet.removeArsenal(type, key);
+    else setArsenal(type, arsenalOf(type).filter(y => y.key && y.key !== key));
+}
 
 function addMortar() {
     const name = document.getElementById('new-m-name').value.trim();
     const v0 = parseFloat(document.getElementById('new-m-v0').value);
     if (!name || !(v0 > 0)) return toast("Nom et V0 valides requis", "warn");
+    if (mortars.some(x => x.name === name)) return toast("Un mortier porte déjà ce nom", "warn");
     const m = { name: name, v0: v0 };
-    if (isOnlineGame && window.BSMNet) window.BSMNet.addArsenal('mortars', m);
-    else { mortars.push(m); updateLists(); }
+    addArsenal('mortars', m);
     document.getElementById('new-m-name').value = ""; document.getElementById('new-m-v0').value = "";
     toast("Mortier « " + name + " » ajouté", "ok");
 }
@@ -1071,14 +1287,15 @@ function addShell() {
     const name = document.getElementById('new-s-name').value.trim();
     const w = parseFloat(document.getElementById('new-s-w').value);
     if (!name || !(w > 0)) return toast("Nom et poids valides requis", "warn");
+    if (shells.some(x => x.name === name)) return toast("Un obus porte déjà ce nom", "warn");
     const s = {
         name: name, w: w,
         disp: parseFloat(document.getElementById('new-s-disp').value) || 1.0,
-        tnt: parseFloat(document.getElementById('new-s-tnt').value) || 1.0
+        tnt: parseFloat(document.getElementById('new-s-tnt').value) || 1.0,
+        smoke: document.getElementById('new-s-smoke').checked
     };
-    if (isOnlineGame && window.BSMNet) window.BSMNet.addArsenal('shells', s);
-    else { shells.push(s); updateLists(); }
-    document.getElementById('new-s-name').value = ""; document.getElementById('new-s-w').value = "";
+    addArsenal('shells', s);
+    document.getElementById('new-s-name').value = ""; document.getElementById('new-s-w').value = ""; document.getElementById('new-s-smoke').checked = false;
     toast("Obus « " + name + " » ajouté", "ok");
 }
 
@@ -1226,20 +1443,39 @@ function drawCharts(d, t) {
     }
 }
 
+/* Table de tir : une ligne par portée, en angle haut, puis la portée maximale à 45°.
+   43 lignes au plus pour tenir sur une page A4. */
 function genTable(t) {
     const m = mortars[+document.getElementById(t + '-mortar').value];
-    if (!m) return toast("Sélectionnez un mortier", "warn");
-    const v0 = parseFloat(m.v0);
-    const b = document.getElementById('rt-body');
-    b.innerHTML = "";
-    for (let a = 85; a >= 45; a--) {
-        const r = a * Math.PI / 180;
-        const dst = (v0 * v0 * Math.sin(2 * r)) / BSM_G;
-        const tm = (2 * v0 * Math.sin(r)) / BSM_G;
-        b.innerHTML += '<tr><td>' + a + '°</td><td>' + Math.round(dst) + ' m</td><td>' + tm.toFixed(1) + ' s</td></tr>';
-    }
-    document.getElementById('rt-title').innerText = "Table de tir — " + m.name;
+    const s = shells[+document.getElementById(t + '-shell').value];
+    const v0 = m && parseFloat(m.v0);
+    if (!(v0 > 0)) return toast("Sélectionnez un mortier", "warn");
+    const at = r => solveShot(v0, 3, r, 0, 0, 0, 15, false);
+    const fr = (v, d) => v.toFixed(d).replace('.', ',');
+    const max = v0 * v0 / BSM_G;
+    const step = [5, 10, 25, 50, 100, 200, 250, 500, 1000, 2500].find(n => max / n < 43) || max / 42;
+    let rows = '';
+    const line = (r, a) => {
+        if (!a || a.el > 89) return;   // hausse maximale du panneau de tir
+        const b = at(r + 100) || at(r - 100);
+        const dEl = b ? fr(Math.abs(a.el - b.el), 2) : '-', dT = b ? fr(Math.abs(a.time - b.time), 1) : '-';
+        rows += '<tr><td>' + Math.round(r) + '</td><td>' + fr(a.el, 2) + '</td><td>' + fr(a.time, 1) + '</td><td>' + dEl + '</td><td>' + (dT === '0,0' ? '-' : dT) + '</td></tr>';
+    };
+    for (let r = step; r < max - 0.5; r += step) line(r, at(r));
+    line(max, { el: 45, time: flight(v0, 45, 3, 0, 15, false).time });
+    document.getElementById('rt-body').innerHTML = rows;
+    document.getElementById('rt-title').innerText = "Données balistiques : " + m.name + (s ? ", obus " + s.name : "");
+    document.getElementById('rt-disp').innerText = document.getElementById('enable-dispersion').checked
+        ? "± " + fr(1.3 * ((s && parseFloat(s.disp)) || 1), 1) + " % de la portée" : "aucune";   // même règle que computeAim
     openPanel('range-table-modal');
+}
+
+/* Imprime la feuille seule (voir @media print dans style.css) */
+function printTable() {
+    if (!window.print) return toast("Ce navigateur ne sait pas imprimer", "err");
+    document.body.classList.add('print-rt');
+    window.addEventListener('afterprint', () => document.body.classList.remove('print-rt'), { once: true });
+    window.print();
 }
 
 /* ═══════════════ OUTILS CARTE ═══════════════ */
@@ -1282,40 +1518,52 @@ document.getElementById('tool-upload').addEventListener('change', function (e) {
     const r = new FileReader();
     r.onload = function (ev) {
         toolImageSrc = ev.target.result;
-        if (toolMarker) { toggleProtractor(); toggleProtractor(); }
+        redrawTool();
         toast("Calque chargé", "ok");
     };
     r.readAsDataURL(f);
 });
 
+if (isMobile()) document.getElementById('tool-size').value = 340;   // tient dans la largeur
+
+/* Le rapporteur fourni prend la taille réelle qui rend une de ses échelles juste au zoom courant ;
+   le curseur choisit la plus proche de la taille voulue. Longueur de « 1000 » sur le dessin (788 de côté) : */
+const TOOL_SCALES = [['1:25 000', 255], ['1:50 000', 126], ['1:100 000', 63.7]];
+
+function toolFit(lat, zoom, want) {
+    const mPerPx = 156543.034 * Math.cos(lat * Math.PI / 180) / Math.pow(2, zoom);
+    let best = null;
+    TOOL_SCALES.forEach(([name, len]) => [10, 100, 1000, 10000].forEach(m => {
+        const px = 788 / len * m / mPerPx, gap = Math.abs(Math.log(px / want));
+        if (!best || gap < best.gap) best = { px: px, gap: gap, read: 'Lire ' + name + '<br>1000 = ' + (m < 1000 ? m + ' m' : m / 1000 + ' km') };
+    }));
+    return best.gap < Math.log(2) ? best : { px: want, read: 'Pas d\'échelle<br>à ce zoom' };
+}
+
+function toolIcon(lat) {
+    const want = parseInt(document.getElementById('tool-size').value) || 300;
+    const fit = toolImageSrc.startsWith('data:') ? { px: want, read: '' } : toolFit(lat, map.getZoom(), want);
+    return L.divIcon({
+        className: 'visual-tool-container',
+        html: '<div id="tool-img" style="transform:rotate(' + (document.getElementById('tool-rot').value || 0) + 'deg)">' +
+            '<img src="' + toolImageSrc + '" alt="" draggable="false"><span style="font-size:' + (fit.px * 0.021).toFixed(1) + 'px">' + fit.read + '</span></div>',
+        iconSize: [fit.px, fit.px], iconAnchor: [fit.px / 2, fit.px / 2]
+    });
+}
+
+function redrawTool() { if (toolMarker) toolMarker.setIcon(toolIcon(toolMarker.getLatLng().lat)); }
+if (map) map.on('zoomend', redrawTool);
+
 function toggleProtractor() {
     if (toolMarker) { map.removeLayer(toolMarker); toolMarker = null; return; }
-    if (!toolImageSrc) return toast("Importez d'abord une image de rapporteur", "warn");
-    const size = parseInt(document.getElementById('tool-size').value) || 300;
-    const rot = document.getElementById('tool-rot').value || 0;
-    const pIcon = L.divIcon({
-        className: 'visual-tool-container',
-        html: '<img src="' + toolImageSrc + '" id="tool-img" style="width:100%; height:100%; transform:rotate(' + rot + 'deg);" draggable="false">',
-        iconSize: [size, size], iconAnchor: [size / 2, size / 2]
-    });
-    toolMarker = L.marker(map.getCenter(), { draggable: true, icon: pIcon }).addTo(map);
+    const c = map.getCenter();
+    toolMarker = L.marker(c, { draggable: true, icon: toolIcon(c.lat) }).addTo(map).on('dragend', redrawTool);
 }
 
 function updateTool(val, type) {
-    if (!toolMarker) return;
-    if (type === 'rot') {
-        const img = document.getElementById('tool-img');
-        if (img) img.style.transform = 'rotate(' + val + 'deg)';
-    } else {
-        const s = parseInt(val);
-        const rot = document.getElementById('tool-rot').value;
-        const newIcon = L.divIcon({
-            className: 'visual-tool-container',
-            html: '<img src="' + toolImageSrc + '" id="tool-img" style="width:100%; height:100%; transform:rotate(' + rot + 'deg);" draggable="false">',
-            iconSize: [s, s], iconAnchor: [s / 2, s / 2]
-        });
-        toolMarker.setIcon(newIcon);
-    }
+    if (type === 'size') return redrawTool();
+    const el = document.getElementById('tool-img');
+    if (el) el.style.transform = 'rotate(' + val + 'deg)';
 }
 
 /* ═══════════════ PWA ═══════════════ */

@@ -10,6 +10,7 @@ const Kestrel = (function () {
 
     const STORE = 'bsm-kestrel';
     const LOG_MAX = 200;
+    const KEEP = 100;   // px du boîtier toujours à l'écran : on le range dans un coin sans le perdre
     const RATES = [2, 5, 10, 20, 30, 60, 300, 600, 1200, 1800, 3600];
     const MODE_NAME = { weather: 'Weather', ballistics: 'Ballistics', easy: 'Easy' };
 
@@ -90,7 +91,7 @@ const Kestrel = (function () {
     const newHome = () => ({ id: 'home', cur: 0, top: 0 });
 
     let cfg = load();
-    let svg = null, lcd = null, sr = null;
+    let svg = null, lcd = null, sr = null, spin = null, drag = null;
     let on = true, splashUntil = 0;
     let lightOn = false, lightAt = 0, lastLightPress = 0, lastAct = Date.now();
     let live = null, windStamp = null;
@@ -138,6 +139,9 @@ const Kestrel = (function () {
         };
         const stamp = live.ws + '|' + live.wd;
         if (stamp !== windStamp) { windStamp = stamp; wind = { wd: live.wd, ws1: live.ws, ws2: live.ws }; }
+        /* 0,15 tour/s par m/s ; au-delà de 3,5 tours/s l'hélice semblerait tourner à l'envers à 60 images/s */
+        const turns = Math.min(3.5, live.ws * 0.15);
+        if (spin && spin.playbackRate !== turns) spin.playbackRate = turns;
     }
     const envNow = () => env.lock ? env : live;
 
@@ -220,6 +224,7 @@ const Kestrel = (function () {
             if (top().id === 'pick') pop();
             save();
             openPanel('kestrel-panel');
+            fit();
             flash('Captured');
             render();
         };
@@ -753,8 +758,8 @@ const Kestrel = (function () {
     function release() { clearTimeout(holdTimer); clearInterval(repeatTimer); }
 
     function tick() {
-        if (!on) return;
         sense();
+        if (!on) return;
         if (capture) applyCapture();
         Object.keys(mma).forEach(id => {
             const s = mma[id];
@@ -780,12 +785,14 @@ const Kestrel = (function () {
             + '<g class="cap"><path d="' + cap + '"/>' + mark + '</g></g>';
     }
 
+    const BODY = 'M108 190C108 120 124 65 155 37C176 17 205 4 243 4C286 4 317 28 327 68C332 94 331 130 331 170L331 545C331 571 315 586 290 586L150 586C124 586 108 571 108 545Z';
+
     function deviceSVG() {
-        const cx = 245, cy = 85, rd = Math.PI / 180;
+        const rd = Math.PI / 180;
         let blades = '';
         for (let i = 0; i < 7; i++) {
             const a = 246 + i * 360 / 7;
-            const pt = (r, o) => (cx + r * Math.cos((a + o) * rd)).toFixed(1) + ' ' + (cy + r * Math.sin((a + o) * rd)).toFixed(1);
+            const pt = (r, o) => (r * Math.cos((a + o) * rd)).toFixed(1) + ' ' + (r * Math.sin((a + o) * rd)).toFixed(1);
             blades += '<path d="M' + pt(20, -13) + 'L' + pt(59, -13) + 'A59 59 0 0 1 ' + pt(59, 13) + 'L' + pt(20, 13) + 'Z" fill="#14130f"/>';
         }
         const white = 'fill="#f2f2ee"';
@@ -809,16 +816,18 @@ const Kestrel = (function () {
         return '<svg class="kestrel" viewBox="100 0 404 592" role="group" aria-label="Kestrel 5700 Elite">'
             + '<defs><linearGradient id="k-tan" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8a7250"/><stop offset=".45" stop-color="#735d3f"/><stop offset="1" stop-color="#5a472e"/></linearGradient>'
             + '<radialGradient id="k-dome" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#7d6544"/><stop offset="1" stop-color="#57442b"/></radialGradient></defs>'
+            /* halo sombre pour le détacher de la carte */
+            + '<g fill="none" stroke="#000" stroke-opacity=".35" stroke-width="9"><circle cx="404" cy="108" r="88"/><path d="' + BODY + '"/></g>'
             /* capot de l'hélice, ouvert vers la droite */
             + '<path d="M300 62Q332 54 352 70L352 176Q338 204 318 196Z" fill="#5f4a2f"/>'
             + '<circle cx="404" cy="108" r="88" fill="#66502f" stroke="#43331d" stroke-width="3"/>'
             + '<circle cx="401" cy="108" r="62" fill="url(#k-dome)" stroke="#4a3822" stroke-width="3"/>'
             + '<path d="M489 124l8 5v22l-9 7z" fill="#b79456"/>'
             /* boîtier */
-            + '<path d="M108 190C108 120 124 65 155 37C176 17 205 4 243 4C286 4 317 28 327 68C332 94 331 130 331 170L331 545C331 571 315 586 290 586L150 586C124 586 108 571 108 545Z" fill="url(#k-tan)" stroke="#45351f" stroke-width="2.5"/>'
+            + '<path d="' + BODY + '" fill="url(#k-tan)" stroke="#45351f" stroke-width="2.5"/>'
             + '<rect x="307" y="118" width="33" height="50" rx="9" fill="#7a6343" stroke="#45351f" stroke-width="2"/><circle cx="322" cy="142" r="5.5" fill="#1a1610"/>'
             /* hélice */
-            + '<circle cx="245" cy="85" r="71" fill="#17160f"/><circle cx="245" cy="85" r="58" fill="#e8ebe8"/>' + blades
+            + '<circle cx="245" cy="85" r="71" fill="#17160f"/><circle cx="245" cy="85" r="58" fill="#e8ebe8"/><g transform="translate(245 85)"><g class="rotor">' + blades + '</g></g>'
             + '<circle cx="245" cy="85" r="28" fill="#14130f"/><circle cx="245" cy="85" r="17" fill="#25241c" stroke="#000" stroke-width="2"/>'
             /* passage de la dragonne */
             + '<path d="M161 77C152 92 134 118 134 152Q134 160 142 160L177 160Q185 160 184 152C181 130 168 112 167 88Q167 70 161 77Z" fill="#eceee9" stroke="#45351f" stroke-width="2.5"/>'
@@ -837,10 +846,19 @@ const Kestrel = (function () {
             + '</svg><span class="sr-only" aria-live="polite"></span>';
     }
 
-    /* Selon la place : appareil entier, couvercle rogné (téléphone), ou écran + clavier (écran bas). */
+    /* Appareil entier, ou capot rogné sur un écran étroit ; puis retour à la place choisie. */
     function fit() {
-        if (!svg) return;
-        svg.setAttribute('viewBox', window.innerHeight < 520 ? '104 180 232 412' : window.innerWidth <= 768 ? '96 0 312 592' : '100 0 404 592');
+        svg.setAttribute('viewBox', isMobile() ? '96 0 312 592' : '100 0 404 592');
+        if (cfg.pos) place(cfg.pos.x, cfg.pos.y);
+    }
+
+    /* Le boîtier (x de 108 à 331 dans le dessin) peut dépasser de l'écran, sauf KEEP px. */
+    function place(x, y) {
+        const box = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, k = box.height / vb.height;
+        x = clamp(x, KEEP - (331 - vb.x) * k, window.innerWidth - KEEP - (108 - vb.x) * k);
+        y = clamp(y, KEEP - box.height, window.innerHeight - KEEP);
+        Object.assign(document.getElementById('kestrel-panel').style, { left: x + 'px', top: y + 'px', bottom: 'auto' });
+        return { x: x, y: y };
     }
 
     function mount() {
@@ -850,6 +868,7 @@ const Kestrel = (function () {
         svg = box.querySelector('svg.kestrel');
         lcd = svg.querySelector('.lcd');
         sr = box.querySelector('.sr-only');
+        spin = svg.querySelector('.rotor').animate([{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 1000, iterations: Infinity });
         svg.querySelectorAll('.kk').forEach(el => {
             const k = el.dataset.k;
             el.addEventListener('pointerdown', ev => {
@@ -864,8 +883,27 @@ const Kestrel = (function () {
             el.addEventListener('click', ev => { if (ev.detail === 0) keyboard(k); });
             el.addEventListener('contextmenu', ev => ev.preventDefault());
         });
+        /* Déplacement : on attrape l'appareil par tout ce qui n'est pas une touche */
+        panel.addEventListener('pointerdown', ev => {
+            if (drag || ev.button > 0 || ev.target.closest('.kk')) return;
+            const r = svg.getBoundingClientRect();
+            drag = { id: ev.pointerId, dx: ev.clientX - r.left, dy: ev.clientY - r.top };
+            try { panel.setPointerCapture(ev.pointerId); } catch (e) {}
+        });
+        panel.addEventListener('pointermove', ev => {
+            if (drag && ev.pointerId === drag.id) cfg.pos = place(ev.clientX - drag.dx, ev.clientY - drag.dy);
+        });
+        ['pointerup', 'pointercancel'].forEach(n => panel.addEventListener(n, ev => {
+            if (drag && ev.pointerId === drag.id) { drag = null; save(); }
+        }));
         panel.addEventListener('keydown', ev => {
-            if (ev.target.closest('.close-btn')) return;
+            const step = ev.shiftKey && { ArrowUp: [0, -40], ArrowDown: [0, 40], ArrowLeft: [-40, 0], ArrowRight: [40, 0] }[ev.key];
+            if (step) {
+                const r = svg.getBoundingClientRect();
+                ev.preventDefault();
+                cfg.pos = place(r.left + step[0], r.top + step[1]);
+                return save();
+            }
             const focused = ev.target.closest('.kk');
             let k = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Escape: 'opt' }[ev.key];
             if (!k && (ev.key === 'Enter' || ev.key === ' ')) k = focused ? focused.dataset.k : 'sel';
@@ -883,9 +921,14 @@ const Kestrel = (function () {
         if (on) powerOff(); else powerOn();
     }
 
-    function show() {
+    /* Bouton « Matériel » : pose l'appareil sur la carte ou le retire. Sur téléphone, une fenêtre
+       ouverte le recouvre : on la ferme d'abord. */
+    function toggle() {
         const panel = document.getElementById('kestrel-panel');
-        if (!panel.classList.contains('open')) return;
+        const covered = isMobile() && document.querySelector('.draggable-panel.open');
+        if (panel.classList.contains('open') && !covered) return closePanel('kestrel-panel');
+        if (covered) closeAllPanels();
+        openPanel('kestrel-panel');
         if (!svg) mount();
         sense();
         fit();
@@ -893,5 +936,5 @@ const Kestrel = (function () {
         panel.focus({ preventScroll: true });
     }
 
-    return { show: show };
+    return { toggle: toggle };
 })();

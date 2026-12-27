@@ -1,15 +1,22 @@
 /* Kestrel : il garde l'aspect du vrai appareil, hors charte de l'application. */
 
+/* Posé sur la carte : sous les fenêtres et les boutons. Autour du boîtier, la carte reste cliquable. */
+#kestrel-panel {
+    position: fixed; z-index: 1400; display: none; pointer-events: none; touch-action: none;
+    left: max(12px, env(safe-area-inset-left)); top: calc(118px + max(12px, env(safe-area-inset-top)));
+}
+#kestrel-panel.open { display: block; }
 #kestrel-panel:focus { outline: none; }
-#kestrel-panel .panel-body { display: flex; justify-content: center; padding: 8px; }
-#kestrel-mount { width: 100%; }
 
 .kestrel {
-    display: block; margin: 0 auto; width: 100%; height: auto;
-    max-height: calc(100dvh - 110px);
+    display: block; width: auto; height: min(520px, 100dvh - 142px);
+    touch-action: none;
     user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
     font-family: Arial, Helvetica, sans-serif; font-weight: 700;
 }
+.kestrel > * { pointer-events: auto; cursor: grab; }
+.kestrel > *:active { cursor: grabbing; }
+.kestrel .lcd { pointer-events: none; }
 .kestrel .brand { fill: #f4f4ef; }
 
 /* Écran : LCD réflectif gris-vert, texte noir */
@@ -30,17 +37,20 @@
 .kestrel.lcd-off .lcd-bg { fill: var(--lcd); }
 
 /* Touches caoutchouc */
-.kestrel .kk { cursor: pointer; touch-action: none; outline: none; }
+.kestrel .kk { cursor: pointer; outline: none; }
 .kestrel .kk .cap > path:first-child { fill: #282923; stroke: #4b3b24; stroke-width: 3; }
 .kestrel .kk:hover .cap > path:first-child { fill: #34352e; }
 .kestrel .kk.down .cap { transform: translateY(2px); }
 .kestrel .kk.down .cap > path:first-child { fill: #15160f; }
 .kestrel .kk:focus-visible .cap > path:first-child { stroke: #ffd24d; }
 
-/* Écran bas (téléphone couché) : le boîtier défile au lieu de rapetisser */
+/* Téléphone : laisse libre la colonne de boutons */
+@media (max-width: 768px) { .kestrel { height: min(500px, 100dvh - 142px, (100vw - 94px) * 592 / 312); } }
+
+/* Écran bas (téléphone couché) : taille lisible, écran et clavier d'abord ; on le descend pour voir l'hélice */
 @media (max-height: 520px) {
-    #kestrel-panel .panel-body { display: block; }
-    .kestrel { width: 270px; max-height: none; }
+    #kestrel-panel { top: auto; bottom: 12px; }
+    .kestrel { height: 440px; }
 }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

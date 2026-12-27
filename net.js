@@ -4,7 +4,7 @@
    ════════════════════════════════════════════════════════════ */
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { getDatabase, ref, set, onValue, push } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+import { getDatabase, ref, set, get, onValue, push, update, increment, serverTimestamp, onDisconnect } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
 
 const firebaseConfig = {
     apiKey: "AIzaSyAvylQMtZXfdgRgcSufgzIt3l_RT4GfzlY",
@@ -25,13 +25,41 @@ try {
 
     window.BSMNet = {
 
+        /* Code tapé → { seed, role } (équipe), { seed, role: null } (orga), { session: true } (code MapLink) ou null (inconnu) */
+        async lookup(code) {
+            const read = path => Promise.race([
+                get(ref(db, path)),
+                new Promise((ok, ko) => setTimeout(() => ko(new Error("délai dépassé")), 8000))
+            ]);
+            const link = (await read(`${code}/settings/link`)).val();
+            if (link && ['blue', 'red', 'orga'].includes(link.r) && /^[A-Z0-9]+$/.test(link.s)) return { seed: link.s, role: link.r === 'orga' ? null : link.r };
+            const [codes, players] = await Promise.all([`${code}/settings/codes`, `${code}/players`].map(read));
+            if (codes.exists()) return { session: true };
+            return players.exists() ? { seed: code, role: null } : null;   // partie d'avant la v47 : un admin y crée les codes
+        },
+
         join(seed, pseudo, role) {
-            const id = Date.now() + Math.random().toString().slice(2, 5);
-            set(ref(db, `${seed}/players/${id}`), { name: pseudo, role: role, joinedAt: Date.now() })
+            /* Le serveur retire le joueur dès que sa connexion se coupe. Il se réinscrit à chaque reconnexion sous un
+               nouvel identifiant : le retrait tardif de l'ancienne connexion ne peut donc pas l'effacer. */
+            const joinedAt = Date.now();
+            let me = null;
+            const enroll = () => {
+                if (me) set(me, null);
+                me = ref(db, `${seed}/players/${Date.now() + Math.random().toString().slice(2, 5)}`);
+                onDisconnect(me).remove();
+                return set(me, { name: pseudo, role: role, joinedAt: joinedAt });
+            };
+            enroll()
                 .then(() => {
+                    let lost = false;
+                    onValue(ref(db, '.info/connected'), (snap) => {
+                        if (!snap.val()) lost = true;
+                        else if (lost) { lost = false; enroll(); }
+                    });
                     push(ref(db, `${seed}/logs`), { team: "System", action: "CONNEXION", details: `${pseudo} (${role}) a rejoint la session.`, timestamp: Date.now() });
                     enterGame(seed, pseudo, role, true);
                     startNetwork(seed);
+                    if (role === 'admin') ensureCodes(seed).catch(() => toast("Codes à partager indisponibles", "err"));
                 })
                 .catch(err => {
                     toast("Erreur réseau (" + err.message + ") — bascule en mode local", "err");
@@ -42,6 +70,7 @@ try {
         sendShot(shot) {
             if (!db || !currentSeed) return;
             push(ref(db, `${currentSeed}/shots`), shot);
+            update(ref(db, `${currentSeed}/fired/${shot.role}`), { n: increment(1), at: serverTimestamp() });
             const msg = `${shot.by} · Az:${shot.az}° El:${shot.el}° → [${shot.end.lat.toFixed(4)}, ${shot.end.lng.toFixed(4)}] · ${shot.dist}m · TdV:${shot.time}s`;
             push(ref(db, `${currentSeed}/logs`), { team: shot.role, action: "TIR → IMPACT", details: msg, lat: shot.end.lat, lng: shot.end.lng, timestamp: Date.now() });
         },
@@ -62,6 +91,11 @@ try {
             push(ref(db, `${currentSeed}/arsenal/${type}`), obj);
         },
 
+        removeArsenal(type, key) {
+            if (!db || !currentSeed) return;
+            set(ref(db, `${currentSeed}/arsenal/${type}/${key}`), null);
+        },
+
         updateWeather(data) {
             if (!db || !currentSeed) return;
             set(ref(db, `${currentSeed}/settings/weatherData`), data);
@@ -70,6 +104,17 @@ try {
         updateSettings(key, val) {
             if (!db || !currentSeed) return;
             set(ref(db, `${currentSeed}/settings/${key}`), val);
+        },
+
+        log(action, details) {
+            if (!db || !currentSeed) return;
+            push(ref(db, `${currentSeed}/logs`), { team: "System", action: action, details: details, timestamp: Date.now() });
+        },
+
+        refillAmmo() {
+            if (!db || !currentSeed) return;
+            set(ref(db, `${currentSeed}/fired`), null);
+            this.log("MUNITIONS", "Les deux équipes sont rechargées.");
         },
 
         clearShots() {
@@ -81,6 +126,15 @@ try {
 } catch (e) {
     console.error("Firebase indisponible :", e);
     setNetStatus(false);
+}
+
+/* Codes d'équipe et orga, créés par le premier admin. Chaque code est une entrée à part qui renvoie vers la partie. */
+async function ensureCodes(seed) {
+    const codes = ref(db, `${seed}/settings/codes`);
+    if ((await get(codes)).exists()) return;
+    const c = { blue: newCode(), red: newCode(), orga: newCode() };
+    await Promise.all(Object.keys(c).map(t => set(ref(db, `${c[t]}/settings/link`), { s: seed, r: t })));
+    await set(codes, c);
 }
 
 function startNetwork(seed) {
@@ -109,6 +163,10 @@ function startNetwork(seed) {
         }
         Object.keys(allShots).forEach(k => { if (!present.has(k)) removeShotByKey(k); });
     });
+
+    /* Obus tirés par équipe (munitions, rechargement), à l'heure du serveur */
+    onValue(ref(db, '.info/serverTimeOffset'), (snap) => { clockOffset = snap.val() || 0; });
+    onValue(ref(db, `${seed}/fired`), (snap) => applyFired(snap.val()));
 
     /* Joueurs */
     onValue(ref(db, `${seed}/players`), (snap) => {
@@ -140,16 +198,11 @@ function startNetwork(seed) {
     });
 
     /* Arsenal partagé */
-    onValue(ref(db, `${seed}/arsenal/mortars`), (snap) => {
-        if (!snap.exists()) return;
-        snap.forEach(s => { const m = s.val(); if (m && m.name && !mortars.find(x => x.name === m.name)) mortars.push(m); });
-        updateLists();
-    });
-    onValue(ref(db, `${seed}/arsenal/shells`), (snap) => {
-        if (!snap.exists()) return;
-        snap.forEach(s => { const sh = s.val(); if (sh && sh.name && !shells.find(x => x.name === sh.name)) shells.push(sh); });
-        updateLists();
-    });
+    ['mortars', 'shells'].forEach(type => onValue(ref(db, `${seed}/arsenal/${type}`), (snap) => {
+        const added = [];
+        if (snap.exists()) snap.forEach(ch => { added.push({ ...ch.val(), key: ch.key }); });
+        setArsenal(type, added);
+    }));
 
     /* Visées en cours — affichées chez les organisateurs */
     onValue(ref(db, `${seed}/aim`), (snap) => {
@@ -162,6 +215,7 @@ function startNetwork(seed) {
     onValue(ref(db, `${seed}/settings`), (snap) => {
         if (!snap.exists()) return;
         const s = snap.val();
+        if (s.codes) applyTeamCodes(s.codes);
         if (s.weatherData) { wData = s.weatherData; updateWindUI(); refreshOwnAims(); }
         if (s.weather !== undefined) applySetting('weather', s.weather);
         if (s.dispersion !== undefined) applySetting('dispersion', s.dispersion);
@@ -169,5 +223,6 @@ function startNetwork(seed) {
         if (s.counterBattery !== undefined) applySetting('counterBattery', s.counterBattery);
         if (s.decalMax !== undefined) applySetting('decalMax', s.decalMax);
         if (s.decalTtl !== undefined) applySetting('decalTtl', s.decalTtl);
+        ['smokeMin', 'ammo', 'reload', 'cease'].forEach(k => { if (s[k] !== undefined) applySetting(k, s[k]); });
     });
 }

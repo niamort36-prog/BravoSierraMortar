@@ -36,46 +36,36 @@
 
             <div id="lobby-main" class="mode-section active">
                 <button class="menu-entry" onclick="openCreateMenu()"><strong>Créer une partie</strong><span>Vous êtes l'organisateur</span></button>
-                <button class="menu-entry" onclick="openJoinMenu()"><strong>Rejoindre une partie</strong><span>Code de session ou QR code</span></button>
+                <button class="menu-entry" onclick="openJoinMenu()"><strong>Rejoindre une partie</strong><span>Code d'équipe, code orga ou QR code</span></button>
             </div>
 
             <div id="lobby-create" class="mode-section">
                 <label class="field-label" for="create-pseudo">Votre pseudo</label>
                 <input type="text" id="create-pseudo" class="lobby-input" maxlength="16" placeholder="Ex : Sierra-1" autocomplete="off">
-                <div class="seed-box">
-                    <span class="field-label">Code de session</span>
-                    <div id="host-seed" class="seed-display">......</div>
-                </div>
-                <div id="qrcode-container"></div>
-                <p class="hint">Vous serez <strong>administrateur</strong> : réglages, journal et vision totale.</p>
+                <p class="hint">Vous serez <strong>administrateur</strong>. Les codes à partager (bleu, rouge, orga) s'affichent dès le lancement.</p>
                 <button class="btn btn-primary" onclick="submitCreate()">Lancer la partie</button>
                 <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
             <div id="lobby-join" class="mode-section">
                 <div id="reader"></div>
-                <label class="field-label" for="join-seed-input">Code de session</label>
-                <input type="text" id="join-seed-input" class="lobby-input" maxlength="10" placeholder="Ex : A1B2C3" autocomplete="off" style="text-transform:uppercase;">
+                <label class="field-label" for="join-seed-input">Code reçu</label>
+                <input type="text" id="join-seed-input" class="lobby-input" maxlength="10" placeholder="Ex : K7M2QP" autocomplete="off" style="text-transform:uppercase;" oninput="document.getElementById('join-role').hidden = true">
                 <label class="field-label" for="join-pseudo">Votre pseudo</label>
                 <input type="text" id="join-pseudo" class="lobby-input" maxlength="16" placeholder="Ex : Bravo-2" autocomplete="off">
-                <span class="field-label">Votre poste</span>
-                <div class="role-picker">
-                    <button type="button" class="role-opt selected" data-role="blue" onclick="selectRole(this)">
-                        <img src="image_7.png" alt=""><span>Cdt Bleu</span>
-                    </button>
-                    <button type="button" class="role-opt" data-role="red" onclick="selectRole(this)">
-                        <img src="image_8.png" alt=""><span>Cdt Rouge</span>
-                    </button>
-                    <button type="button" class="role-opt" data-role="obs" data-ico="eye" onclick="selectRole(this)">
-                        <span>Observateur</span>
-                    </button>
+                <div id="join-role" hidden>
+                    <span class="field-label">Votre poste</span>
+                    <div class="role-picker">
+                        <button type="button" class="role-opt selected" data-role="admin" data-ico="gear" onclick="selectRole(this)"><span>Administrateur</span></button>
+                        <button type="button" class="role-opt" data-role="obs" data-ico="eye" onclick="selectRole(this)"><span>Observateur</span></button>
+                    </div>
                 </div>
                 <button class="btn btn-primary" onclick="submitJoin()">Rejoindre</button>
                 <button class="btn" data-ico="camera" onclick="startScanner()">Scanner un QR code</button>
                 <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
-            <div class="lobby-footer">B.S.M. v46</div>
+            <div class="lobby-footer">B.S.M. v47</div>
         </div>
     </div>
 
@@ -85,14 +75,16 @@
     <div id="hud" class="map-hud">
         <div id="hud-live" class="hud-live"><span class="live-dot"></span><span id="hud-mode">Local</span></div>
         <div><strong id="hud-name" class="hud-name"></strong> · <span id="hud-role"></span></div>
-        <button class="hud-code" id="hud-code" onclick="copySessionCode()" title="Copier le code de session"></button>
+        <button class="hud-code" id="hud-code" onclick="togglePanel('players-panel')" title="Codes à partager"></button>
         <div id="hud-wind" class="hud-wind"></div>
+        <div class="cease-msg" role="alert">Cessez-le-feu</div>
+        <button id="cease-btn" class="action-btn danger-btn" onclick="toggleCease()" hidden>Cessez-le-feu</button>
     </div>
 
     <!-- ═══════════ BOUTONS DE CARTE ═══════════ -->
     <nav class="menu-bar" id="game-ui">
         <button class="icon-btn" data-ico="fire" data-panel="fire-panel" onclick="togglePanel('fire-panel')" title="Contrôle de tir"><span class="ib-lbl">Tir</span></button>
-        <button class="icon-btn" data-ico="device" data-panel="kestrel-panel" onclick="togglePanel('kestrel-panel'); Kestrel.show()" title="Matériel : Kestrel"><span class="ib-lbl">Matériel</span></button>
+        <button class="icon-btn" data-ico="device" data-panel="kestrel-panel" onclick="Kestrel.toggle()" title="Matériel : Kestrel"><span class="ib-lbl">Matériel</span></button>
         <button class="icon-btn" data-ico="compass" data-panel="tools-panel" onclick="togglePanel('tools-panel')" title="Outils"><span class="ib-lbl">Outils</span></button>
         <button class="icon-btn" data-ico="group" data-panel="players-panel" onclick="togglePanel('players-panel')" title="Effectifs"><span class="ib-lbl">Équipe</span></button>
         <button class="icon-btn" data-ico="list" id="menu-btn-logs" data-panel="logs-panel" onclick="togglePanel('logs-panel')" title="Journal"><span class="ib-lbl">Journal</span></button>
@@ -112,13 +104,15 @@
                 </div>
                 <div class="section">
                     <button class="action-btn pos-btn" data-ico="pin" onclick="setPos('blue')">Placer le mortier</button>
+                    <button class="action-btn pos-btn" data-ico="compass" onclick="setPosGPS('blue')">Ma position GPS</button>
                     <div class="data-line">Pos : <span id="blue-pos-display" class="mono">--</span></div>
                 </div>
                 <div class="section aim-grid">
                     <div><label for="blue-az">Azimut (°)</label><input type="number" id="blue-az" value="0" min="0" max="360" step="0.5" class="input-blue"></div>
                     <div><label for="blue-el">Hausse (°)</label><input type="number" id="blue-el" value="45" min="10" max="89" step="0.5" class="input-blue"></div>
                 </div>
-                <button class="fire-btn fire-btn-blue" data-ico="boom" onclick="fire('blue')">Feu</button>
+                <button class="fire-btn fire-btn-blue" id="blue-fire" data-ico="boom" onclick="fire('blue')"><span id="blue-fire-lbl">Feu</span></button>
+                <div id="blue-ammo" class="data-line ammo-line"></div>
                 <button class="action-btn" data-ico="pulse" onclick="openAnalysis('blue')">Données du tir</button>
                 <div class="results">
                     <div class="data-line">Impact : <span id="blue-imp-lat" class="copy-val mono" onclick="copyVal(this)">--</span> <span id="blue-imp-lng" class="copy-val mono" onclick="copyVal(this)">--</span></div>
@@ -134,13 +128,15 @@
                 </div>
                 <div class="section">
                     <button class="action-btn pos-btn" data-ico="pin" onclick="setPos('red')">Placer le mortier</button>
+                    <button class="action-btn pos-btn" data-ico="compass" onclick="setPosGPS('red')">Ma position GPS</button>
                     <div class="data-line">Pos : <span id="red-pos-display" class="mono">--</span></div>
                 </div>
                 <div class="section aim-grid">
                     <div><label for="red-az">Azimut (°)</label><input type="number" id="red-az" value="180" min="0" max="360" step="0.5" class="input-red"></div>
                     <div><label for="red-el">Hausse (°)</label><input type="number" id="red-el" value="45" min="10" max="89" step="0.5" class="input-red"></div>
                 </div>
-                <button class="fire-btn fire-btn-red" data-ico="boom" onclick="fire('red')">Feu</button>
+                <button class="fire-btn fire-btn-red" id="red-fire" data-ico="boom" onclick="fire('red')"><span id="red-fire-lbl">Feu</span></button>
+                <div id="red-ammo" class="data-line ammo-line"></div>
                 <button class="action-btn" data-ico="pulse" onclick="openAnalysis('red')">Données du tir</button>
                 <div class="results">
                     <div class="data-line">Impact : <span id="red-imp-lat" class="copy-val mono" onclick="copyVal(this)">--</span> <span id="red-imp-lng" class="copy-val mono" onclick="copyVal(this)">--</span></div>
@@ -153,10 +149,7 @@
     </div>
 
     <!-- ═══════════ MATÉRIEL : KESTREL ═══════════ -->
-    <div id="kestrel-panel" class="draggable-panel" tabindex="-1">
-        <div class="panel-header" id="header-kestrel"><span class="ph-title">Matériel · Kestrel 5700</span><button class="close-btn" data-ico="close" onclick="closePanel('kestrel-panel')" aria-label="Fermer"></button></div>
-        <div class="panel-body"><div id="kestrel-mount"></div></div>
-    </div>
+    <div id="kestrel-panel" tabindex="-1"><div id="kestrel-mount"></div></div>
 
     <!-- ═══════════ OUTILS ═══════════ -->
     <div id="tools-panel" class="draggable-panel">
@@ -190,11 +183,12 @@
             <button class="action-btn danger-btn" data-ico="trash" onclick="delOverlay()">Supprimer l'overlay</button>
         </div>
         <div class="section">
-            <div class="section-title" data-ico="ruler">Rapporteur / calque</div>
-            <input type="file" id="tool-upload" accept="image/*">
+            <div class="section-title" data-ico="ruler">Rapporteur</div>
             <button class="action-btn" onclick="toggleProtractor()">Afficher / masquer</button>
             <label for="tool-rot">Rotation</label><input type="range" id="tool-rot" min="0" max="360" value="0" oninput="updateTool(this.value,'rot')">
-            <label for="tool-size">Taille</label><input type="range" id="tool-size" min="100" max="800" value="300" oninput="updateTool(this.value,'size')">
+            <label for="tool-size">Taille</label><input type="range" id="tool-size" min="100" max="1600" value="600" oninput="updateTool(this.value,'size')">
+            <p class="hint">Le rapporteur s'ajuste au zoom pour que ses mètres soient justes. L'échelle à lire est écrite en rouge dessus.</p>
+            <label for="tool-upload">Utiliser une autre image</label><input type="file" id="tool-upload" accept="image/*">
         </div>
         <div class="section">
             <div class="section-title" data-ico="pencil">Dessin tactique</div>
@@ -267,6 +261,16 @@
                 <div><label for="set-decal-ttl">Durée (min)</label><input type="number" id="set-decal-ttl" min="0" step="1" value="0" onchange="updateSettings('decalTtl', Math.max(0, parseFloat(this.value)||0))"></div>
             </div>
             <p class="hint">0 = illimité. Les impacts les plus anciens s'effacent d'abord.</p>
+            <label for="set-smoke">Durée des fumigènes (min)</label><input type="number" id="set-smoke" min="1" step="1" value="3" onchange="updateSettings('smokeMin', Math.max(1, parseFloat(this.value)||3))">
+        </div>
+        <div class="section">
+            <div class="section-title" data-ico="fire">Munitions</div>
+            <div class="btn-row">
+                <div><label for="set-ammo">Obus par équipe</label><input type="number" id="set-ammo" min="0" step="1" value="0" onchange="setAmmo(Math.max(0, parseInt(this.value)||0))"></div>
+                <div><label for="set-reload">Recharge (s)</label><input type="number" id="set-reload" min="0" step="5" value="0" onchange="updateSettings('reload', Math.max(0, parseInt(this.value)||0))"></div>
+            </div>
+            <p class="hint">0 = illimité, ou pas d'attente entre deux tirs.</p>
+            <button class="action-btn" onclick="refillAmmo()">Recharger les deux équipes</button>
         </div>
         <div class="section">
             <div class="section-title" data-ico="plus">Nouveau mortier</div>
@@ -275,6 +279,7 @@
                 <input type="number" id="new-m-v0" placeholder="V0 (m/s)" aria-label="Vitesse initiale en m/s">
             </div>
             <button class="action-btn" onclick="addMortar()">Ajouter le mortier</button>
+            <div id="mortars-added"></div>
         </div>
         <div class="section">
             <div class="section-title" data-ico="plus">Nouvel obus</div>
@@ -284,7 +289,9 @@
                 <div><label for="new-s-disp">Dispersion</label><input type="number" id="new-s-disp" value="1.0" step="0.1"></div>
                 <div><label for="new-s-tnt">TNT</label><input type="number" id="new-s-tnt" value="1.0" step="0.1"></div>
             </div>
+            <label class="check-row"><input type="checkbox" id="new-s-smoke"> Fumigène : un nuage au lieu d'une explosion</label>
             <button class="action-btn" onclick="addShell()">Ajouter l'obus</button>
+            <div id="shells-added"></div>
         </div>
         <div class="section">
             <div class="section-title" data-ico="trash">Maintenance</div>
@@ -307,12 +314,21 @@
 
     <!-- ═══════════ TABLE DE TIR ═══════════ -->
     <div id="range-table-modal" class="draggable-panel">
-        <div class="panel-header" id="header-rt"><span class="ph-title" id="rt-title">Table de tir</span><button class="close-btn" data-ico="close" onclick="closePanel('range-table-modal')" aria-label="Fermer"></button></div>
+        <div class="panel-header" id="header-rt"><span class="ph-title">Table de tir</span><button class="close-btn" data-ico="close" onclick="closePanel('range-table-modal')" aria-label="Fermer"></button></div>
         <div class="panel-body">
-            <table id="rt-table">
-                <thead><tr><th>Hausse</th><th>Distance</th><th>Temps de vol</th></tr></thead>
-                <tbody id="rt-body"></tbody>
-            </table>
+            <button class="action-btn" onclick="printTable()">Imprimer</button>
+            <div id="rt-sheet">
+                <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l2 6 5-4-2.500 6 6.500 1-6 3 4.500 5-6-2-.5 7-3-6-4 5 .5-6.500L2 17l4-5-5-3 6-.5L5 3l5 4z"/></svg> <span id="rt-title"></span></h2>
+                <table id="rt-table">
+                    <thead>
+                        <tr class="rt-disp"><th colspan="3">Dispersion</th><th colspan="2" id="rt-disp"></th></tr>
+                        <tr><th><span class="rt-vert">Portée</span></th><th><span class="rt-vert">Hausse</span></th><th>Durée<br>de<br>vol</th><th>Écart<br>de hausse<br>par 100 m</th><th>Écart<br>de durée<br>par 100 m</th></tr>
+                        <tr class="rt-unit"><th>m</th><th>deg</th><th>sec</th><th>deg</th><th>sec</th></tr>
+                    </thead>
+                    <tbody id="rt-body"></tbody>
+                </table>
+                <p>Tir en angle haut, sans vent, à 15 °C.</p>
+            </div>
         </div>
     </div>
 

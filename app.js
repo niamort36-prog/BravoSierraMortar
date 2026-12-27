@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════
-   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v56)
+   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v57)
    ════════════════════════════════════════════════════════════ */
 
 /* ─────────── État global ─────────── */
@@ -17,10 +17,12 @@ const ARSENAL = { mortars: mortars, shells: shells };   // fournis d'origine, no
 var wData   = { s: 5, d: 45, t: 15, h: 50, p: 1013 };   // vent m/s, origine °, °C, humidité %, hPa ; g = rafales m/s, absent ou 0 = aucune ; src et at = lieu suivi et heure du relevé, absents si saisie à la main
 var settings = { revealEnemy: false, counterBattery: false, decalMax: 30, decalTtl: 0, smokeMin: 3, cease: false, ammo: 0, reload: 0,
     emp: false, empRadius: 100, empMin: 5, gas: false, gasRadius: 40, gasMin: 3, gasDelay: 30, gasWind: true, gusts: true,
+    realistic: false, spotterBlue: '', spotterRed: '', mortarBlue: '', mortarRed: '',
     showWind: false, toolKestrel: true, toolK4500: true, toolProtractor: true, toolDraw: true, toolTables: true, toolOverlay: true, toolGrid: true };
 /* Ce que l'admin laisse aux équipes. Dans la page, data-kit="clé" marque ce qui disparaît avec (plusieurs clés : quand toutes sont retirées). */
 const PLAYER_KIT = { showWind: 'Affichage du vent', toolKestrel: 'Kestrel 5700', toolK4500: 'Kestrel 4500', toolProtractor: 'Rapporteur', toolDraw: 'Dessin tactique', toolTables: 'Tables de tir', toolOverlay: 'Fond de carte', toolGrid: 'Grille' };
 var fired = { blue: { n: 0, at: 0 }, red: { n: 0, at: 0 } };   // obus tirés et heure (serveur) du dernier
+var roster = [];                                               // joueurs connectés : { name, role }
 var clockOffset = 0;                                           // horloge du serveur − horloge de l'appareil, en ms
 var teams = { blue: { pos: null, marker: null, lastShot: null }, red: { pos: null, marker: null, lastShot: null } };
 var currentSeed = null;
@@ -316,8 +318,7 @@ function launchGame(seed, pseudo, role) {
 
 function startLocal(seed, pseudo, role) {
     enterGame(seed, pseudo, role, false);
-    const list = document.getElementById('players-list-container');
-    if (list) list.innerHTML = playerRowHTML({ name: pseudo, role: role });
+    setRoster([{ name: pseudo, role: role }]);
 }
 
 /* ─────────── Parties gardées sur l'appareil ─────────── */
@@ -430,6 +431,7 @@ function enterGame(seed, pseudo, role, online) {
     if (/[?&]code=/.test(location.search)) window.history.replaceState(null, '', location.pathname);   // recharger ne doit pas redemander le code
     document.body.classList.add('role-' + role);
     applyKit();
+    applyBlind();
 
     stopScanner();
     document.getElementById('lobby-screen').style.display = 'none';
@@ -544,8 +546,93 @@ function showQR(k) {
 
 function playerRowHTML(pl) {
     const role = pl.role || 'obs';
-    return '<div class="player-row"><span>' + esc(pl.name) + '</span><span class="role-badge role-' + esc(role) + '">' + esc(role.toUpperCase()) + '</span></div>';
+    let spot = '';
+    if (settings.realistic && (role === 'blue' || role === 'red') && teamSize(role) >= 2) {
+        const on = settings[teamKey('spotter', role)] === pl.name;
+        if (myIdentity && myIdentity.role === 'admin') spot = '<button type="button" class="spot-btn' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-team="' + role +
+            '" data-name="' + esc(pl.name) + '" onclick="toggleSpotter(this.dataset.team, this.dataset.name)">Spotter</button>';
+        else if (on) spot = '<span class="spot-btn on">Spotter</span>';
+    }
+    return '<div class="player-row"><span>' + esc(pl.name) + '</span>' + spot + '<span class="role-badge role-' + esc(role) + '">' + esc(role.toUpperCase()) + '</span></div>';
 }
+
+function renderPlayers() {
+    const list = document.getElementById('players-list-container');
+    if (list) list.innerHTML = roster.map(playerRowHTML).join('') || '<div class="hint" style="padding:8px;">Aucun joueur connecté.</div>';
+}
+
+function setRoster(players) {
+    roster = players;
+    renderPlayers();
+    applyBlind();   // le spotter n'en est un que si son équipe est à deux au moins
+}
+
+/* ═══════════ MODE RÉALISTE ═══════════ */
+/* Les équipes n'ont plus la carte. Seul le spotter désigné par l'organisateur la garde, tant que son équipe
+   compte au moins deux joueurs connectés.
+   shortcut: le spotter est reconnu à son pseudo (il survit à un rechargement) ; deux homonymes le seraient tous les deux. */
+function teamKey(prefix, t) { return prefix + (t === 'blue' ? 'Blue' : 'Red'); }
+function teamSize(t) { return roster.filter(p => p.role === t).length; }
+function toggleSpotter(t, name) {
+    const key = teamKey('spotter', t);
+    updateSettings(key, settings[key] === name ? '' : name);
+}
+function isBlind() {
+    const me = myIdentity;
+    if (!me || !settings.realistic || isOrganizer()) return false;
+    return !(settings[teamKey('spotter', me.role)] === me.name && teamSize(me.role) >= 2);
+}
+
+var wasBlind = false;
+function applyBlind() {
+    const blind = isBlind(), role = myIdentity && myIdentity.role;
+    const gunner = settings.realistic && (role === 'blue' || role === 'red');
+    document.body.classList.toggle('blind', blind);
+    document.body.classList.toggle('sight-on', gunner);
+    if (gunner) {   // l'organe de visée prend la place des champs azimut et hausse de son équipe
+        const sight = document.getElementById('sight'), grid = document.getElementById(role + '-az').closest('.aim-grid');
+        if (grid.previousElementSibling !== sight) grid.before(sight);
+        showSight();
+    }
+    if (blind) { endPick(); if (dm) toggleDraw(dm); closePanel('data-modal'); }
+    if (blind !== wasBlind && gameReady) toast(blind ? "Mode réaliste : la carte est masquée" : "La carte est de nouveau visible", "warn");
+    wasBlind = blind;
+}
+
+/* Deux molettes réglées à la main : elles écrivent dans les champs azimut et hausse de l'équipe */
+const SIGHT_STEP = 0.5, WHEEL_PX = 8;
+function turnSight(which, delta) {
+    const t = myIdentity && myIdentity.role;
+    if (t !== 'blue' && t !== 'red') return;
+    const field = document.getElementById(t + '-' + which), v = (parseFloat(field.value) || 0) + delta;
+    field.value = Math.round((which === 'az' ? ((v % 360) + 360) % 360 : Math.min(89, Math.max(10, v))) * 10) / 10;
+    queueAim(t);
+    showSight();
+}
+function showSight() {
+    const t = myIdentity && myIdentity.role;
+    if (t !== 'blue' && t !== 'red') return;
+    ['az', 'el'].forEach(which => {
+        const v = parseFloat(document.getElementById(t + '-' + which).value) || 0;
+        document.getElementById('sight-' + which).textContent = v.toFixed(1).replace('.', ',') + '°';
+        document.getElementById('wheel-' + which).style.backgroundPositionX = v / SIGHT_STEP * WHEEL_PX + 'px';
+    });
+}
+document.querySelectorAll('#sight .wheel').forEach(el => {
+    let x = null;
+    el.addEventListener('pointerdown', e => { x = e.clientX; el.setPointerCapture(e.pointerId); });
+    el.addEventListener('pointermove', e => {
+        if (x === null) return;
+        const n = Math.trunc((e.clientX - x) / WHEEL_PX);
+        if (n) { x += n * WHEEL_PX; turnSight(el.dataset.aim, n * SIGHT_STEP); }
+    });
+    ['pointerup', 'pointercancel'].forEach(name => el.addEventListener(name, () => { x = null; }));
+    el.addEventListener('keydown', e => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        turnSight(el.dataset.aim, e.key === 'ArrowRight' ? SIGHT_STEP : -SIGHT_STEP);
+    });
+});
 
 /* ═══════════════════ CARTE ═══════════════════ */
 
@@ -1271,7 +1358,7 @@ function renderObjectives() {
         objViews.push(view);
         const fresh = Object.keys(hits).filter(h => hits[h].at <= now && now - hits[h].at < 5000 && !objSeen[k + h]);
         fresh.forEach(h => { objSeen[k + h] = true; });
-        if (fresh.length && (!st.by || fresh.some(h => hits[h] === st.by))) toast('Objectif « ' + o.name + ' » ' + st.text, st.by ? 'ok' : 'warn');
+        if (fresh.length && !isBlind() && (!st.by || fresh.some(h => hits[h] === st.by))) toast('Objectif « ' + o.name + ' » ' + st.text, st.by ? 'ok' : 'warn');
     });
     placeObjectives();
     if (next < Infinity) objTimer = setTimeout(renderObjectives, Math.min(next + 20, 3600e3));
@@ -1548,7 +1635,15 @@ function shellFits(s, m) { return s.fx && !settings[s.fx] ? false : !s.cals || !
 function updateLists() {
     ['blue', 'red'].forEach(function (t) {
         const mS = document.getElementById(t + '-mortar');
-        if (mS) { const cur = mS.value; mS.innerHTML = ""; mortars.forEach((m, i) => mS.innerHTML += '<option value="' + i + '">' + esc(m.name) + ' (' + esc(m.v0) + ' m/s)</option>'); if (cur && mortars[+cur]) mS.value = cur; }
+        if (mS) {
+            const cur = mS.value; mS.innerHTML = ""; mortars.forEach((m, i) => mS.innerHTML += '<option value="' + i + '">' + esc(m.name) + ' (' + esc(m.v0) + ' m/s)</option>'); if (cur && mortars[+cur]) mS.value = cur;
+            const imposed = settings[teamKey('mortar', t)], forced = mortars.findIndex(m => m.name === imposed);
+            mS.disabled = forced >= 0 && !isOrganizer();   // mortier imposé : l'équipe ne peut plus le changer
+            if (mS.disabled) mS.value = String(forced);
+            const choice = document.getElementById(teamKey('set-mortar', t));
+            choice.innerHTML = '<option value="">Au choix de l\u2019équipe</option>' + mortars.map(m => '<option value="' + esc(m.name) + '">' + esc(m.name) + '</option>').join('');
+            choice.value = imposed;
+        }
         const sS = document.getElementById(t + '-shell');
         if (sS) {
             const cur = sS.value, was = cur ? shells[+cur] : null, m = mS && mortars[+mS.value];
@@ -1715,6 +1810,25 @@ function applySetting(key, val) {
         if (FX[key]) {
             updateLists(); refreshOwnAims();
             if (myIdentity && myIdentity.role !== 'admin') toast('Obus « ' + FX[key].name + ' » ' + (val ? 'disponible' : 'retiré'), "warn");
+        }
+    }
+    if (key === 'realistic' && settings.realistic !== !!val) {
+        settings.realistic = !!val;
+        document.getElementById('set-realistic').checked = !!val;
+        renderPlayers();
+        applyBlind();
+    }
+    if ((key === 'spotterBlue' || key === 'spotterRed') && settings[key] !== String(val || '')) {
+        settings[key] = String(val || '');
+        renderPlayers();
+        applyBlind();
+    }
+    if ((key === 'mortarBlue' || key === 'mortarRed') && settings[key] !== String(val || '')) {
+        settings[key] = String(val || '');
+        updateLists();
+        refreshOwnAims();
+        if (myIdentity && myIdentity.role === (key === 'mortarBlue' ? 'blue' : 'red')) {
+            toast(settings[key] ? "Mortier imposé : " + settings[key] : "Mortier au choix de l'équipe", "warn");
         }
     }
     if (PLAYER_KIT[key] && settings[key] !== !!val) {

@@ -66,12 +66,13 @@
                 <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
-            <div class="lobby-footer">B.S.M. v56</div>
+            <div class="lobby-footer">B.S.M. v57</div>
         </div>
     </div>
 
     <!-- ═══════════ CARTE ═══════════ -->
     <div id="map"></div>
+    <div id="blind-screen"><b>Mode réaliste</b><span>Pas de carte. Votre mortier se règle dans « Tir ».</span></div>
 
     <div id="hud" class="map-hud">
         <div id="hud-live" class="hud-live"><span class="live-dot"></span><span id="hud-mode">Local</span></div>
@@ -104,7 +105,7 @@
                     <label for="blue-shell">Obus</label><select id="blue-shell" class="input-blue"></select>
                 </div>
                 <div class="section">
-                    <button class="action-btn pos-btn" data-ico="pin" onclick="setPos('blue')">Placer le mortier</button>
+                    <button class="action-btn pos-btn map-only" data-ico="pin" onclick="setPos('blue')">Placer le mortier</button>
                     <button class="action-btn pos-btn" data-ico="compass" onclick="setPosGPS('blue')">Ma position GPS</button>
                     <div class="data-line">Pos : <span id="blue-pos-display" class="mono">--</span></div>
                 </div>
@@ -114,11 +115,11 @@
                 </div>
                 <button class="fire-btn fire-btn-blue" id="blue-fire" data-ico="boom" onclick="fire('blue')"><span id="blue-fire-lbl">Feu</span></button>
                 <div id="blue-ammo" class="data-line ammo-line"></div>
-                <button class="action-btn" data-ico="pulse" onclick="openAnalysis('blue')">Données du tir</button>
+                <button class="action-btn map-only" data-ico="pulse" onclick="openAnalysis('blue')">Données du tir</button>
                 <div class="results">
-                    <div class="data-line">Impact : <span id="blue-imp-lat" class="copy-val mono" onclick="copyVal(this)">--</span> <span id="blue-imp-lng" class="copy-val mono" onclick="copyVal(this)">--</span></div>
-                    <div class="data-line">Dist : <span id="blue-res-dist" class="mono">--</span> · TdV : <span id="blue-res-time" class="mono tdv">--</span></div>
-                    <a id="blue-gps" class="gps-link" data-ico="pin" target="_blank" rel="noopener"> Impact : ouvrir dans le GPS</a>
+                    <div class="data-line map-only">Impact : <span id="blue-imp-lat" class="copy-val mono" onclick="copyVal(this)">--</span> <span id="blue-imp-lng" class="copy-val mono" onclick="copyVal(this)">--</span></div>
+                    <div class="data-line"><span class="map-only">Dist : <span id="blue-res-dist" class="mono">--</span> · </span>TdV : <span id="blue-res-time" class="mono tdv">--</span></div>
+                    <a id="blue-gps" class="gps-link map-only" data-ico="pin" target="_blank" rel="noopener"> Impact : ouvrir dans le GPS</a>
                 </div>
             </div>
             <div class="col-team col-red">
@@ -128,7 +129,7 @@
                     <label for="red-shell">Obus</label><select id="red-shell" class="input-red"></select>
                 </div>
                 <div class="section">
-                    <button class="action-btn pos-btn" data-ico="pin" onclick="setPos('red')">Placer le mortier</button>
+                    <button class="action-btn pos-btn map-only" data-ico="pin" onclick="setPos('red')">Placer le mortier</button>
                     <button class="action-btn pos-btn" data-ico="compass" onclick="setPosGPS('red')">Ma position GPS</button>
                     <div class="data-line">Pos : <span id="red-pos-display" class="mono">--</span></div>
                 </div>
@@ -138,14 +139,38 @@
                 </div>
                 <button class="fire-btn fire-btn-red" id="red-fire" data-ico="boom" onclick="fire('red')"><span id="red-fire-lbl">Feu</span></button>
                 <div id="red-ammo" class="data-line ammo-line"></div>
-                <button class="action-btn" data-ico="pulse" onclick="openAnalysis('red')">Données du tir</button>
+                <button class="action-btn map-only" data-ico="pulse" onclick="openAnalysis('red')">Données du tir</button>
                 <div class="results">
-                    <div class="data-line">Impact : <span id="red-imp-lat" class="copy-val mono" onclick="copyVal(this)">--</span> <span id="red-imp-lng" class="copy-val mono" onclick="copyVal(this)">--</span></div>
-                    <div class="data-line">Dist : <span id="red-res-dist" class="mono">--</span> · TdV : <span id="red-res-time" class="mono tdv">--</span></div>
-                    <a id="red-gps" class="gps-link" data-ico="pin" target="_blank" rel="noopener"> Impact : ouvrir dans le GPS</a>
+                    <div class="data-line map-only">Impact : <span id="red-imp-lat" class="copy-val mono" onclick="copyVal(this)">--</span> <span id="red-imp-lng" class="copy-val mono" onclick="copyVal(this)">--</span></div>
+                    <div class="data-line"><span class="map-only">Dist : <span id="red-res-dist" class="mono">--</span> · </span>TdV : <span id="red-res-time" class="mono tdv">--</span></div>
+                    <a id="red-gps" class="gps-link map-only" data-ico="pin" target="_blank" rel="noopener"> Impact : ouvrir dans le GPS</a>
                 </div>
             </div>
         </div>
+        <details id="sight" open>
+            <summary>Organe de visée</summary>
+            <div class="sight-view"><img src="viseur.webp" alt="Organe de visée"></div>
+            <div class="wheel-box">
+                <div class="wheel-head"><span>Azimut</span><output id="sight-az">--</output></div>
+                <div class="wheel-row">
+                    <button type="button" class="action-btn" onclick="turnSight('az', -10)">−10</button>
+                    <button type="button" class="action-btn" onclick="turnSight('az', -0.5)" aria-label="Azimut moins 0,5 degré">−</button>
+                    <div id="wheel-az" class="wheel" data-aim="az" tabindex="0" aria-label="Molette : azimut"></div>
+                    <button type="button" class="action-btn" onclick="turnSight('az', 0.5)" aria-label="Azimut plus 0,5 degré">+</button>
+                    <button type="button" class="action-btn" onclick="turnSight('az', 10)">+10</button>
+                </div>
+            </div>
+            <div class="wheel-box">
+                <div class="wheel-head"><span>Hausse</span><output id="sight-el">--</output></div>
+                <div class="wheel-row">
+                    <button type="button" class="action-btn" onclick="turnSight('el', -5)">−5</button>
+                    <button type="button" class="action-btn" onclick="turnSight('el', -0.5)" aria-label="Hausse moins 0,5 degré">−</button>
+                    <div id="wheel-el" class="wheel" data-aim="el" tabindex="0" aria-label="Molette : hausse"></div>
+                    <button type="button" class="action-btn" onclick="turnSight('el', 0.5)" aria-label="Hausse plus 0,5 degré">+</button>
+                    <button type="button" class="action-btn" onclick="turnSight('el', 5)">+5</button>
+                </div>
+            </div>
+        </details>
         </div>
     </div>
 
@@ -178,7 +203,7 @@
             <div class="section-title" data-ico="sound">Audio</div>
             <label class="check-row"><input type="checkbox" id="enable-sound" checked onchange="toggleSound(this.checked)"> Effets sonores (départ, sifflement, impact)</label>
         </div>
-        <div class="section" data-kit="toolGrid">
+        <div class="section map-only" data-kit="toolGrid">
             <div class="section-title" data-ico="grid">Carte</div>
             <label class="check-row"><input type="checkbox" id="enable-grid" checked onchange="toggleGrid(this.checked)"> Grille latitude / longitude (degrés décimaux)</label>
         </div>
@@ -224,14 +249,14 @@
                 </div>
             </div>
         </div>
-        <div class="section" data-kit="toolOverlay">
+        <div class="section map-only" data-kit="toolOverlay">
             <div class="section-title" data-ico="image">Fond de carte (overlay)</div>
             <input type="file" id="overlay-up" accept="image/*">
             <label for="op-range">Opacité</label>
             <input type="range" id="op-range" min="0" max="1" step="0.05" value="0.7">
             <button class="action-btn danger-btn" data-ico="trash" onclick="delOverlay()">Supprimer l'overlay</button>
         </div>
-        <div class="section" data-kit="toolProtractor">
+        <div class="section map-only" data-kit="toolProtractor">
             <div class="section-title" data-ico="ruler">Rapporteur</div>
             <button class="action-btn" onclick="toggleProtractor()">Afficher / masquer</button>
             <label for="tool-rot">Rotation</label><input type="range" id="tool-rot" min="0" max="360" value="0" oninput="updateTool(this.value,'rot')">
@@ -239,7 +264,7 @@
             <p class="hint">Le rapporteur s'ajuste au zoom pour que ses mètres soient justes. L'échelle à lire est écrite en rouge dessus.</p>
             <label for="tool-upload">Utiliser une autre image</label><input type="file" id="tool-upload" accept="image/*">
         </div>
-        <div class="section" data-kit="toolDraw">
+        <div class="section map-only" data-kit="toolDraw">
             <div class="section-title" data-ico="pencil">Dessin tactique</div>
             <div class="btn-row">
                 <button id="btn-draw-free" class="action-btn" data-ico="pencil" onclick="toggleDraw('free')">Crayon</button>
@@ -319,6 +344,14 @@
             <label class="check-row"><input type="checkbox" id="set-toolOverlay" checked onchange="updateSettings('toolOverlay', this.checked)"> Fond de carte (overlay)</label>
             <label class="check-row"><input type="checkbox" id="set-toolGrid" checked onchange="updateSettings('toolGrid', this.checked)"> Grille latitude / longitude</label>
             <p class="hint">Un outil décoché disparaît chez les équipes bleue et rouge. Les organisateurs gardent tout. Sans Kestrel ni vent affiché, une équipe ne peut plus connaître le vent.</p>
+        </div>
+        <div class="section">
+            <div class="section-title" data-ico="eye">Mode réaliste</div>
+            <label class="check-row"><input type="checkbox" id="set-realistic" onchange="updateSettings('realistic', this.checked)"> Les équipes n'ont plus la carte</label>
+            <p class="hint">Spotter : dans « Équipe », désignez un joueur d'une équipe d'au moins deux joueurs connectés. Lui seul garde la carte.</p>
+            <label for="set-mortarBlue">Mortier de l'équipe bleue</label><select id="set-mortarBlue" onchange="updateSettings('mortarBlue', this.value)"></select>
+            <label for="set-mortarRed">Mortier de l'équipe rouge</label><select id="set-mortarRed" onchange="updateSettings('mortarRed', this.value)"></select>
+            <p class="hint">Un mortier imposé ne peut plus être changé par l'équipe, avec ou sans mode réaliste. Le nombre d'obus se règle plus bas, dans « Munitions ».</p>
         </div>
         <div class="section">
             <div class="section-title" data-ico="boom">Impacts au sol</div>
@@ -470,6 +503,14 @@
                 </ul>
             </details>
             <details>
+                <summary>Mode réaliste</summary>
+                <ul>
+                    <li>L'organisateur peut retirer la carte aux équipes. Seul le spotter qu'il désigne la garde.</li>
+                    <li>Le mortier se place avec « Ma position GPS ».</li>
+                    <li>Dans « Tir », l'organe de visée a deux molettes, azimut et hausse : glissez-les du doigt ou utilisez les boutons.</li>
+                </ul>
+            </details>
+            <details>
                 <summary>Cessez-le-feu</summary>
                 <p>Bouton rouge en haut à gauche, pour l'admin et l'observateur. Tous les tirs sont bloqués et tout le monde est prévenu. La reprise demande une confirmation. Les obus déjà en vol terminent leur course.</p>
             </details>
@@ -536,7 +577,8 @@
                 <ol>
                     <li>Sur <b>Wind Spd</b> (vitesse), allez à droite jusqu'à « Max / Avg » (maximum et moyenne).</li>
                     <li>La barre démarre la mesure, l'arrête, puis l'efface. Laissez-la tourner une minute : elle couvre aussi le vent de travers, de face et le refroidissement.</li>
-                    <li><b>Direction</b> donne d'où vient le vent ; avec la boussole, là où vous pointez.</li>
+                    <li>Sous la vitesse, « From » (« Vient de » en français) indique d'où vient le vent. La flèche montre où il souffle : le haut de l'écran est le nord, ou la direction où vous pointez si la boussole est démarrée.</li>
+                    <li><b>Direction</b> reprend cette ligne ; son grand chiffre est le vent, ou là où vous pointez avec la boussole.</li>
                     <li><b>Crosswnd</b> et <b>Headwnd</b> (travers et face) : la barre règle le cap de référence, à la main ou avec la boussole. Un vent arrière s'affiche en négatif.</li>
                 </ol>
                 <h4>Le reste</h4>

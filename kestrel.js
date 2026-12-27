@@ -30,7 +30,7 @@ const Kestrel = (function () {
     ];
 
     const UNITS = {
-        speed: { 'm/s': v => v, 'km/h': v => v * 3.6, 'ft/m': v => v * 196.8504, 'mph': v => v * 2.236936, 'kt': v => v * 1.943844, 'fps': v => v * 3.28084, 'Bft': v => Math.pow(v / 0.836, 2 / 3) },
+        speed: { 'm/s': v => v, 'km/h': v => v * 3.6, 'ft/m': v => v * 196.8504, 'mph': v => v * 2.236936, 'kt': v => v * 1.943844, 'fps': v => v * 3.28084, 'Bft': v => Math.sign(v) * Math.pow(Math.abs(v) / 0.836, 2 / 3) }   /* négatif : vent arrière */,
         temp: { '°C': v => v, '°F': v => v * 9 / 5 + 32 },
         press: { 'hPa': v => v, 'mb': v => v, 'inHg': v => v * 0.02953, 'mmHg': v => v * 0.750062, 'psi': v => v * 0.0145038 },
         alt: { 'm': v => v, 'ft': v => v * 3.28084 },
@@ -60,7 +60,7 @@ const Kestrel = (function () {
         'Heading': 'Cap', 'Stop': 'Arrêter', 'Set North': 'Nord ici', 'Adjust': 'Correction', 'No compass': 'Pas de boussole', 'Start first': 'Démarrez d’abord',
         'Point back of unit': 'Dos de l’appareil', 'into the wind': 'face au vent',
         'Start Capture': 'Démarrer', 'End Capture': 'Terminer', 'Tap target': 'Touchez la cible', 'on the map': 'sur la carte',
-        'Place your mortar': 'Placez d’abord', 'on the map first': 'le mortier', 'No data': 'Aucune donnée',
+        'From': 'Vient de', 'No map in': 'Pas de carte en', 'realistic mode': 'mode réaliste', 'Place your mortar': 'Placez d’abord', 'on the map first': 'le mortier', 'No data': 'Aucune donnée',
         'Press red key': 'Touche rouge', 'Clear log?': 'Effacer ?', 'Factory restore?': 'Réinitialiser ?', 'Delete gun?': 'Supprimer ?',
         'yes': 'oui', 'no': 'non', 'Delete Gun': 'Supprimer', 'New Gun': 'Nouvelle pièce', 'Sim Weather': 'Météo simu',
         'Stored': 'Relevés', 'Status': 'État', 'Apply': 'Appliquer', 'Time': 'Heure', 'Hour': 'Heures', 'Minute': 'Minutes',
@@ -287,6 +287,7 @@ const Kestrel = (function () {
     /* « Capture » de la direction de tir : on désigne la cible sur la carte (azimut + distance). */
     function mapPick() {
         const pos = teams[myTeam()].pos;
+        if (typeof isBlind === 'function' && isBlind()) return note(['No map in', 'realistic mode']);
         if (!map || !pos) return note(['Place your mortar', 'on the map first']);
         cancelPick();
         push('pick');
@@ -922,6 +923,13 @@ const Kestrel = (function () {
         return axis + '<path d="M' + x(0).toFixed(1) + ' 82' + cfg.log.map((r, i) => 'L' + x(i).toFixed(1) + ' ' + y(m.id === 'dir' ? mag(value('dir', r)) : value(m.id, r))).join('') + 'L158 82Z"/>';
     }
 
+    const card45 = v => { const c = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(v / 45) % 8]; return cfg.lang === 'fr' ? c.replace('W', 'O') : c; };
+    /* D'où vient le vent, et une flèche vers où il souffle : par rapport au haut du téléphone avec la boussole, au nord sinon */
+    function from45(y) {
+        const s = tr('From') + ' ' + card45(mag(live.wd)) + ' ' + dir45(live.wd), turn = Math.round((live.wd + 180 - (live.hd || 0) + 360) % 360);
+        return text(88, y, s, 13, 'middle') + '<path d="M0-7L5 6L0 3L-5 6Z" transform="translate(' + Math.round(88 - wide45(s) / 2 - 11) + ' ' + (y - 5) + ') rotate(' + turn + ')"/>';
+    }
+
     function draw45() {
         const m = cur45(), rows = (l, v) => l.map((n, i) => text(4, 36 + i * 19, n, 16) + text(158, 36 + i * 19, v[i], 16, 'end')).join('');
         if (m.user !== undefined) return text(4, 13, m.name, 13) + cfg.user[m.user].map((id, i) => {
@@ -932,10 +940,10 @@ const Kestrel = (function () {
         const s = head45(m);
         if (page === 0) {
             const v = value(m.id, live), shown = show45(m.id, live);
-            const below = m.id === 'dir' ? (cfg.trueN ? tr('True') + ' N ' + vari45() : 'Magnetic North')
-                : m.id === 'cross' || m.id === 'head' ? fmt('wind', live.ws) + ' ' + unitOf('wind') + '   ' + dir45(live.wd) : '';
-            const big = m.id === 'dir' ? ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(mag(v) / 45) % 8] + ' ' + shown : shown;
-            return s + text(81, 62, big, big.length > 5 ? 32 : 42, 'middle') + (below ? text(81, 88, below, 13, 'middle') : '');
+            if (m.id === 'dir') return s + text(81, 54, card45(mag(v)) + ' ' + shown, 32, 'middle') + from45(75) + text(81, 94, cfg.trueN ? tr('True') + ' N ' + vari45() : 'Magnetic North', 12, 'middle');
+            const below = m.id === 'cross' || m.id === 'head' ? text(81, 88, fmt('wind', live.ws) + ' ' + unitOf('wind') + '   ' + dir45(live.wd), 13, 'middle')
+                : m.id === 'wind' || m.id === 'chill' ? from45(88) : '';
+            return s + text(81, 62, shown, shown.length > 5 ? 32 : 42, 'middle') + below;
         }
         if (page === 1) {
             if (m.id === 'dir') return s + text(81, 60, 'N/A', 30, 'middle');

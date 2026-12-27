@@ -179,11 +179,9 @@ function startNetwork(seed) {
 
     /* Joueurs */
     onValue(ref(db, `${seed}/players`), (snap) => {
-        const list = document.getElementById('players-list-container');
-        if (!list) return;
-        let html = "";
-        if (snap.exists()) snap.forEach(p => { html += playerRowHTML(p.val() || {}); });
-        list.innerHTML = html || '<div class="hint" style="padding:8px;">Aucun joueur connecté.</div>';
+        const players = [];
+        if (snap.exists()) snap.forEach(p => { players.push(p.val() || {}); });
+        setRoster(players);
     });
 
     /* Journal */
@@ -232,6 +230,6 @@ function startNetwork(seed) {
         if (s.counterBattery !== undefined) applySetting('counterBattery', s.counterBattery);
         if (s.decalMax !== undefined) applySetting('decalMax', s.decalMax);
         if (s.decalTtl !== undefined) applySetting('decalTtl', s.decalTtl);
-        ['smokeMin', 'ammo', 'reload', 'cease', 'emp', 'gas', 'gasWind', 'gusts', ...Object.keys(FX_LIMITS), ...Object.keys(PLAYER_KIT)].forEach(k => { if (s[k] !== undefined) applySetting(k, s[k]); });
+        ['realistic', 'spotterBlue', 'spotterRed', 'mortarBlue', 'mortarRed', 'smokeMin', 'ammo', 'reload', 'cease', 'emp', 'gas', 'gasWind', 'gusts', ...Object.keys(FX_LIMITS), ...Object.keys(PLAYER_KIT)].forEach(k => { if (s[k] !== undefined) applySetting(k, s[k]); });
     });
 }

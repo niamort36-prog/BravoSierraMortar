@@ -1,0 +1,46 @@
+/* Kestrel : il garde l'aspect du vrai appareil, hors charte de l'application. */
+
+#kestrel-panel:focus { outline: none; }
+#kestrel-panel .panel-body { display: flex; justify-content: center; padding: 8px; }
+#kestrel-mount { width: 100%; }
+
+.kestrel {
+    display: block; margin: 0 auto; width: 100%; height: auto;
+    max-height: calc(100dvh - 110px);
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    font-family: Arial, Helvetica, sans-serif; font-weight: 700;
+}
+.kestrel .brand { fill: #f4f4ef; }
+
+/* Écran : LCD réflectif gris-vert, texte noir */
+.kestrel .lcd-bg { fill: #969a78; }
+.kestrel .lcd { fill: #14170c; color: #14170c; }
+.kestrel .lcd text { font-variant-numeric: tabular-nums; }
+.kestrel .lcd .line { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.kestrel .lcd .hlbox { fill: #14170c; }
+.kestrel .lcd .hl { fill: var(--lcd); }
+.kestrel .lcd .lk { text-decoration: underline; fill-opacity: .66; }
+.kestrel .lcd .cursor { fill: var(--lcd); }
+.kestrel .lcd .toastbox { fill: var(--lcd); stroke: #14170c; stroke-width: 2; }
+.kestrel { --lcd: #969a78; }
+.kestrel.lit-white { --lcd: #dfe9cf; }
+.kestrel.lit-red { --lcd: #d9533f; }
+.kestrel.lit-white .lcd-bg, .kestrel.lit-red .lcd-bg { fill: var(--lcd); }
+.kestrel.lcd-off { --lcd: #7c8066; }
+.kestrel.lcd-off .lcd-bg { fill: var(--lcd); }
+
+/* Touches caoutchouc */
+.kestrel .kk { cursor: pointer; touch-action: none; outline: none; }
+.kestrel .kk .cap > path:first-child { fill: #282923; stroke: #4b3b24; stroke-width: 3; }
+.kestrel .kk:hover .cap > path:first-child { fill: #34352e; }
+.kestrel .kk.down .cap { transform: translateY(2px); }
+.kestrel .kk.down .cap > path:first-child { fill: #15160f; }
+.kestrel .kk:focus-visible .cap > path:first-child { stroke: #ffd24d; }
+
+/* Écran bas (téléphone couché) : le boîtier défile au lieu de rapetisser */
+@media (max-height: 520px) {
+    #kestrel-panel .panel-body { display: block; }
+    .kestrel { width: 270px; max-height: none; }
+}
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

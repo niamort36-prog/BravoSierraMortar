@@ -133,7 +133,7 @@ function startNetwork(seed) {
                 const team = String(log.team || '');
                 const cc = team === 'blue' ? 'log-blue' : (team === 'red' ? 'log-red' : '');
                 const gps = (typeof log.lat === 'number' && typeof log.lng === 'number')
-                    ? ' <a class="gps-mini" target="_blank" rel="noopener" href="' + gpsUrl(log.lat, log.lng) + '">🧭 GPS</a>' : '';
+                    ? ' <a class="gps-mini" target="_blank" rel="noopener" href="' + gpsUrl(log.lat, log.lng) + '">' + icon('pin') + ' GPS</a>' : '';
                 return '<div class="log-entry"><span class="log-time">[' + ts + ']</span> <span class="' + cc + '">[' + esc(team.toUpperCase()) + ']</span> <strong>' + esc(log.action) + '</strong><br><span class="log-details">' + esc(log.details) + '</span>' + gps + '</div>';
             } catch (e) { return ''; }
         }).join('') || '<div class="hint" style="padding:8px;">En attente de transmissions…</div>';

@@ -1,17 +1,16 @@
 /* ════════════════════════════════════════════════════════════
-   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v42)
+   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v46)
    ════════════════════════════════════════════════════════════ */
 
 /* ─────────── État global ─────────── */
 var mortars = [{ name: "81mm LLR", v0: 250 }, { name: "120mm RT", v0: 320 }];
 var shells  = [{ name: "HE", w: 4.2, disp: 1.0, tnt: 1.0 }, { name: "SMK", w: 3.8, disp: 1.5, tnt: 0.5 }];
-var wData   = { s: 5, d: 45, t: 15 };
+var wData   = { s: 5, d: 45, t: 15, h: 50, p: 1013 };   // vent m/s, origine °, °C, humidité %, hPa
 var settings = { revealEnemy: false, counterBattery: false, decalMax: 30, decalTtl: 0 };
 var teams = { blue: { pos: null, marker: null, lastShot: null }, red: { pos: null, marker: null, lastShot: null } };
 var currentSeed = null;
 var myIdentity = null;
 var isOnlineGame = false;
-const g = 9.81;
 
 var allShots = {};    // clé -> données du tir
 var shotRender = {};  // clé -> { layers, raf, iv, timeout, sfx, done }
@@ -30,7 +29,7 @@ var lobbyScanner = null;
 const TEAM_LABEL = { blue: "BLEU", red: "ROUGE" };
 const TEAM_ICON  = { blue: { url: 'image_7.png', size: [38, 26] }, red: { url: 'image_8.png', size: [32, 29] } };
 
-function teamColor(t) { return t === 'blue' ? '#54c8ff' : '#ff7a5c'; }
+function teamColor(t) { return t === 'blue' ? '#4da3ff' : '#ff4d4d'; }
 function isMobile() { return window.innerWidth <= 768; }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function fmtLatLng(p) { return p ? p.lat.toFixed(5) + ", " + p.lng.toFixed(5) : "--"; }
@@ -192,7 +191,7 @@ function toggleSound(on) {
     SFX.enabled = !!on;
     localStorage.setItem('bsm-sound', on ? '1' : '0');
     if (on) SFX.ensure();
-    toast(on ? "🔊 Effets sonores activés" : "🔇 Effets sonores coupés");
+    toast(on ? "Effets sonores activés" : "Effets sonores coupés");
 }
 
 /* ═══════════ NOTIFICATIONS DE TIR (organisateurs) ═══════════ */
@@ -204,7 +203,7 @@ function initNotifications() {
     if (!('Notification' in window)) return;
     if (Notification.permission === 'default') {
         Notification.requestPermission().then(p => {
-            if (p === 'granted') toast("🔔 Notifications de tir activées", "ok");
+            if (p === 'granted') toast("Notifications de tir activées", "ok");
         }).catch(() => {});
     }
 }
@@ -214,7 +213,7 @@ function notifyShot(shot) {
     if (shot.by && myIdentity && shot.by === myIdentity.name) return;   // pas pour son propre tir
     const lat = shot.end.lat, lng = shot.end.lng;
     const mapsUrl = 'https://maps.google.com/?q=' + lat.toFixed(6) + ',' + lng.toFixed(6);
-    const title = '🔥 TIR ' + TEAM_LABEL[shot.role] + ' — impact dans ' + Math.round(shot.time || 0) + ' s';
+    const title = 'TIR ' + TEAM_LABEL[shot.role] + ' — impact dans ' + Math.round(shot.time || 0) + ' s';
     const body = 'Impact : ' + lat.toFixed(5) + ', ' + lng.toFixed(5) + '\nToucher pour ouvrir dans le GPS';
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
@@ -301,8 +300,9 @@ function stopScanner() {
 function setNetStatus(online) {
     const el = document.getElementById('net-status');
     if (!el) return;
-    el.textContent = online ? "● EN LIGNE" : "● HORS-LIGNE · mode local";
-    el.className = online ? 'online' : 'offline';
+    el.textContent = online ? "Serveur en ligne" : "Hors-ligne · mode local";
+    el.classList.toggle('online', online);
+    el.classList.toggle('offline', !online);
 }
 setTimeout(() => { if (!window.BSMNet) setNetStatus(false); }, 4000);
 
@@ -332,6 +332,7 @@ function enterGame(seed, pseudo, role, online) {
     document.getElementById('lobby-screen').style.display = 'none';
     document.getElementById('map').style.display = 'block';
     document.getElementById('game-ui').classList.add('on');
+    showHud();
 
     if (role !== 'admin') {
         document.getElementById('menu-btn-logs').style.display = 'none';
@@ -350,12 +351,23 @@ function enterGame(seed, pseudo, role, online) {
         if (!isMobile()) {
             [["fire-panel", "header-fire"], ["tools-panel", "header-tools"], ["players-panel", "header-pl"],
              ["logs-panel", "header-log"], ["settings-modal", "header-set"], ["data-modal", "header-data"],
-             ["range-table-modal", "header-rt"]].forEach(p => makeDrag(p[0], p[1]));
+             ["range-table-modal", "header-rt"], ["kestrel-panel", "header-kestrel"]].forEach(p => makeDrag(p[0], p[1]));
         }
     }, 350);
 
     const roleTxt = role === 'admin' ? "ADMIN" : (role === 'obs' ? "OBSERVATEUR" : "CDT " + TEAM_LABEL[role]);
     toast("Session " + seed + " — " + pseudo + " [" + roleTxt + "]", "ok");
+}
+
+function showHud() {
+    const role = { admin: 'Admin', obs: 'Observateur', blue: 'Cdt Bleu', red: 'Cdt Rouge' }[myIdentity.role] || myIdentity.role;
+    document.getElementById('hud').classList.add('on');
+    document.getElementById('hud-live').classList.toggle('online', isOnlineGame);
+    document.getElementById('hud-mode').textContent = isOnlineGame ? 'En direct' : 'Local';
+    document.getElementById('hud-name').textContent = myIdentity.name;
+    document.getElementById('hud-role').textContent = role;
+    document.getElementById('hud-code').textContent = currentSeed;
+    updateWindUI();
 }
 
 function renderSessionInfo() {
@@ -384,7 +396,7 @@ try {
     var lyTact = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '&copy; OSM &copy; CARTO', maxZoom: 20 }).addTo(map);
     var lySat  = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: '&copy; Esri', maxZoom: 19 });
     var lyTopo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution: '&copy; OSM &copy; OpenTopoMap', maxZoom: 17 });
-    L.control.layers({ "Tactique": lyTact, "Satellite": lySat, "Topo": lyTopo }).addTo(map);
+    L.control.layers({ "Tactique": lyTact, "Satellite": lySat, "Topo": lyTopo }, null, { position: 'bottomleft' }).addTo(map);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     map.createPane('superPane');
     map.getPane('superPane').style.zIndex = 700;
@@ -407,12 +419,12 @@ try {
         const ll = map.mouseEventToLatLng(e);
         if (dm === 'free') {
             drawing = true;
-            cl = L.polyline([ll], { color: '#ffd54f', weight: 3 }).addTo(drawLayer);
+            cl = L.polyline([ll], { color: '#ffd24d', weight: 3 }).addTo(drawLayer);
         } else if (dm === 'line') {
             if (!tl) {
-                tl = L.polyline([ll, ll], { color: '#ffd54f', dashArray: '5,5', weight: 3 }).addTo(drawLayer);
+                tl = L.polyline([ll, ll], { color: '#ffd24d', dashArray: '5,5', weight: 3 }).addTo(drawLayer);
             } else {
-                L.polyline(tl.getLatLngs(), { color: '#ffd54f', weight: 3 }).addTo(drawLayer);
+                L.polyline(tl.getLatLngs(), { color: '#ffd24d', weight: 3 }).addTo(drawLayer);
                 drawLayer.removeLayer(tl);
                 tl = null;
             }
@@ -487,16 +499,10 @@ function computeAim(t) {
     const el = parseFloat(document.getElementById(t + '-el').value);
     if (!(v0 > 0) || isNaN(az) || isNaN(el) || el <= 0 || el >= 90) return null;
 
-    const rad = el * Math.PI / 180;
     const weatherOn = document.getElementById('enable-weather').checked;
-    const tf = weatherOn ? (1 + ((wData.t - 15) * 0.001)) : 1;
-    const dist = ((v0 * v0 * Math.sin(2 * rad)) / g) * tf;
-    const time = (2 * v0 * Math.sin(rad)) / g;
+    const { dist, time, drift } = flight(v0, el, parseFloat(s.w), wData.s, wData.t, weatherOn);
     let imp = getDest(pos, ((az % 360) + 360) % 360, dist);
-    if (weatherOn) {
-        const drift = wData.s * time * (3.0 / (parseFloat(s.w) || 3));
-        if (drift > 0) imp = getDest(imp, (wData.d + 180) % 360, drift);
-    }
+    if (drift > 0) imp = getDest(imp, (wData.d + 180) % 360, drift);
     const dispOn = document.getElementById('enable-dispersion').checked;
     const ring = (dispOn ? dist * 0.013 * (parseFloat(s.disp) || 1.0) : 0) + (parseFloat(s.tnt) || 1.0) * 20;
     return {
@@ -536,11 +542,11 @@ function renderAimZones() {
             radius: a.ring || 20, color: c, weight: 1.5, dashArray: '4,6',
             fillColor: c, fillOpacity: 0.06, pane: 'superPane'
         }).addTo(map).bindTooltip(
-            '🎯 Visée ' + TEAM_LABEL[t] + ' · ' + (a.dist || '?') + ' m · TdV ' + (a.time || '?') + ' s',
+            'Visée ' + TEAM_LABEL[t] + ' · ' + (a.dist || '?') + ' m · TdV ' + (a.time || '?') + ' s',
             { permanent: true, direction: 'top', className: 'cb-tooltip cb-' + t }
         );
         const mk = L.marker([a.lat, a.lng], {
-            icon: L.divIcon({ className: 'aim-wrap', iconSize: [34, 34], iconAnchor: [17, 17], html: '<div class="aim-x" style="color:' + c + '">⌖</div>' }),
+            icon: L.divIcon({ className: 'aim-wrap', iconSize: [34, 34], iconAnchor: [17, 17], html: '<div class="aim-x" style="color:' + c + '">' + icon('fire') + '</div>' }),
             interactive: false, pane: 'superPane'
         }).addTo(map);
         aimLayers[t] = [ring, mk];
@@ -600,7 +606,7 @@ function updatePosDisplay(t) {
 
 function fire(t) {
     if (!canControl(t)) return toast("Vous ne contrôlez pas l'équipe " + TEAM_LABEL[t], "err");
-    if (!teams[t].pos) return toast("Placez d'abord le mortier " + TEAM_LABEL[t] + " (📍)", "warn");
+    if (!teams[t].pos) return toast("Placez d'abord le mortier " + TEAM_LABEL[t], "warn");
 
     const m = mortars[+document.getElementById(t + '-mortar').value];
     const s = shells[+document.getElementById(t + '-shell').value];
@@ -612,17 +618,9 @@ function fire(t) {
         return toast("Paramètres invalides (hausse entre 1 et 89°)", "err");
     }
 
-    // Balistique idéale + facteur température
-    const rad = el * Math.PI / 180;
+    // Balistique du jeu (calc.js) : température, temps de vol, dérive due au vent
     const weatherOn = document.getElementById('enable-weather').checked;
-    const tf = weatherOn ? (1 + ((wData.t - 15) * 0.001)) : 1;
-    const dist = ((v0 * v0 * Math.sin(2 * rad)) / g) * tf;
-    const time = (2 * v0 * Math.sin(rad)) / g;
-    const hMax = Math.pow(v0 * Math.sin(rad), 2) / (2 * g);
-
-    // Dérive due au vent (proportionnelle au temps de vol, inversement au poids)
-    let drift = 0;
-    if (weatherOn) drift = wData.s * time * (3.0 / (parseFloat(s.w) || 3));
+    const { dist, time, hMax, drift } = flight(v0, el, parseFloat(s.w), wData.s, wData.t, weatherOn);
 
     // Dispersion balistique
     let dd = 0, da = 0;
@@ -673,7 +671,7 @@ function fire(t) {
     }
 
     if (isMobile()) closeAllPanels();
-    toast("🔥 FEU " + TEAM_LABEL[t] + " — impact dans " + time.toFixed(1) + " s", "ok");
+    toast("FEU " + TEAM_LABEL[t] + " — impact dans " + time.toFixed(1) + " s", "ok");
 }
 
 function getDest(pt, az, d) {
@@ -855,7 +853,7 @@ function updateCBZones() {
             radius: radius, color: teamColor(t), dashArray: '6,8', weight: 2,
             fillColor: teamColor(t), fillOpacity: 0.07, pane: 'superPane'
         }).addTo(map).bindTooltip(
-            '📡 Départ de tirs ' + TEAM_LABEL[t] + ' — zone estimée (' + n + ' tir' + (n > 1 ? 's' : '') + ')',
+            'Départ de tirs ' + TEAM_LABEL[t] + ' — zone estimée (' + n + ' tir' + (n > 1 ? 's' : '') + ')',
             { permanent: true, direction: 'top', className: 'cb-tooltip cb-' + t }
         );
     });
@@ -970,13 +968,18 @@ function updateWindUI() {
     const a = document.getElementById('wind-arrow');
     if (a) {
         a.style.transform = 'rotate(' + ((wData.d + 180) % 360) + 'deg)';
-        const col = wData.s >= 14 ? '#ff5a52' : (wData.s >= 8 ? '#ffd54f' : '#9be15d');
+        const col = wData.s >= 14 ? '#ff4d4d' : (wData.s >= 8 ? '#ffd24d' : '#4dcc66');
         a.style.background = col;
         a.style.color = col;
     }
     const ds = document.getElementById('disp-wind-s'); if (ds) ds.innerText = (+wData.s).toFixed(1);
     const dd = document.getElementById('disp-wind-d'); if (dd) dd.innerText = Math.round(wData.d);
     const dt = document.getElementById('disp-temp'); if (dt) dt.innerText = Math.round(wData.t);
+    const h = wData.h != null ? wData.h : 50, p = wData.p != null ? wData.p : 1013;   // anciennes sessions
+    const dh = document.getElementById('disp-hum'); if (dh) dh.innerText = Math.round(h);
+    const dp = document.getElementById('disp-press'); if (dp) dp.innerText = Math.round(p);
+    const hud = document.getElementById('hud-wind');
+    if (hud) hud.textContent = 'Vent ' + (+wData.s).toFixed(1) + ' m/s · ' + String(Math.round(wData.d)).padStart(3, '0') + '° · ' + Math.round(wData.t) + ' °C';
 }
 
 function pushWeather(nd) {
@@ -991,7 +994,7 @@ function fetchWeather() {
         .then(r => r.json())
         .then(d => {
             if (!d || !d.wind || !d.main) throw new Error(d && d.message ? d.message : "réponse invalide");
-            pushWeather({ s: d.wind.speed, d: d.wind.deg || 0, t: d.main.temp });
+            pushWeather({ s: d.wind.speed, d: d.wind.deg || 0, t: d.main.temp, h: d.main.humidity, p: d.main.grnd_level || d.main.pressure });
             toast("Météo « " + d.name + " » appliquée", "ok");
         })
         .catch(e => toast("Météo indisponible : " + e.message, "err"));
@@ -1001,10 +1004,14 @@ function applyManualWeather() {
     const s = parseFloat(document.getElementById('man-wind-s').value);
     const d = parseFloat(document.getElementById('man-wind-d').value);
     const t = parseFloat(document.getElementById('man-temp').value);
+    const h = parseFloat(document.getElementById('man-hum').value);
+    const p = parseFloat(document.getElementById('man-press').value);
     pushWeather({
         s: isNaN(s) ? wData.s : s,
         d: isNaN(d) ? wData.d : ((d % 360) + 360) % 360,
-        t: isNaN(t) ? wData.t : t
+        t: isNaN(t) ? wData.t : t,
+        h: isNaN(h) ? (wData.h != null ? wData.h : 50) : Math.max(1, Math.min(100, h)),
+        p: isNaN(p) ? (wData.p != null ? wData.p : 1013) : Math.max(500, Math.min(1100, p))
     });
     toast("Météo manuelle appliquée", "ok");
 }
@@ -1023,7 +1030,7 @@ function applySetting(key, val) {
         const cb = document.getElementById('enable-reveal'); if (cb) cb.checked = !!val;
         applyVisibility();
         if (myIdentity && myIdentity.role !== 'admin' && myIdentity.role !== 'obs') {
-            toast(val ? "👁 L'admin a révélé les mortiers ennemis" : "Les mortiers ennemis sont de nouveau masqués", "warn");
+            toast(val ? "L'admin a révélé les mortiers ennemis" : "Les mortiers ennemis sont de nouveau masqués", "warn");
         }
     }
     if (key === 'counterBattery') {
@@ -1032,7 +1039,7 @@ function applySetting(key, val) {
         const cb = document.getElementById('enable-cb'); if (cb) cb.checked = !!val;
         updateCBZones();
         if (was !== !!val && myIdentity && myIdentity.role !== 'admin' && myIdentity.role !== 'obs') {
-            toast(val ? "📡 Contre-batterie activée : les départs de tirs ennemis seront localisés" : "📡 Contre-batterie désactivée", "warn");
+            toast(val ? "Contre-batterie activée : les départs de tirs ennemis seront localisés" : "Contre-batterie désactivée", "warn");
         }
     }
     if (key === 'decalMax') {
@@ -1181,7 +1188,7 @@ function drawCharts(d, t) {
     if (c1 && c1.offsetWidth) {
         const [x1, w, h] = prepCanvas(c1);
         const padL = 8, padB = 14, padT = 12;
-        x1.strokeStyle = 'rgba(155,225,93,.15)';
+        x1.strokeStyle = '#2a3333';
         x1.beginPath(); x1.moveTo(padL, h - padB); x1.lineTo(w - padL, h - padB); x1.stroke();
         x1.strokeStyle = col; x1.lineWidth = 2; x1.beginPath();
         for (let i = 0; i <= 100; i++) {
@@ -1192,7 +1199,7 @@ function drawCharts(d, t) {
             i === 0 ? x1.moveTo(px, py) : x1.lineTo(px, py);
         }
         x1.stroke();
-        x1.fillStyle = '#8ba385'; x1.font = '10px "Share Tech Mono", monospace';
+        x1.fillStyle = '#9a9f9f'; x1.font = '10px "JetBrains Mono", monospace';
         x1.fillText("apogée " + Math.round(d.hMax) + " m", w / 2 - 34, padT + 2);
         x1.fillText("0", padL, h - 3);
         x1.fillText(Math.round(d.dist) + " m", w - padL - 44, h - 3);
@@ -1202,7 +1209,7 @@ function drawCharts(d, t) {
     if (c2 && c2.offsetWidth) {
         const [x2, w, h] = prepCanvas(c2);
         const cx = w / 2;
-        x2.strokeStyle = 'rgba(155,225,93,.15)'; x2.setLineDash([4, 4]);
+        x2.strokeStyle = '#2a3333'; x2.setLineDash([4, 4]);
         x2.beginPath(); x2.moveTo(cx, h - 8); x2.lineTo(cx, 8); x2.stroke();
         x2.setLineDash([]);
         const side = Math.sin((d.windDirRel + 180) * Math.PI / 180);
@@ -1211,9 +1218,9 @@ function drawCharts(d, t) {
         x2.beginPath(); x2.moveTo(cx, h - 8);
         x2.quadraticCurveTo(cx, h / 2, cx + off, 8);
         x2.stroke();
-        x2.fillStyle = '#ffd54f';
+        x2.fillStyle = '#ffd24d';
         x2.beginPath(); x2.arc(cx + off, 8, 3.5, 0, Math.PI * 2); x2.fill();
-        x2.fillStyle = '#8ba385'; x2.font = '10px "Share Tech Mono", monospace';
+        x2.fillStyle = '#9a9f9f'; x2.font = '10px "JetBrains Mono", monospace';
         x2.fillText("axe de tir", cx + 6, h - 12);
         x2.fillText("dérive " + Math.round(d.drift) + " m", 8, 14);
     }
@@ -1227,11 +1234,11 @@ function genTable(t) {
     b.innerHTML = "";
     for (let a = 85; a >= 45; a--) {
         const r = a * Math.PI / 180;
-        const dst = (v0 * v0 * Math.sin(2 * r)) / g;
-        const tm = (2 * v0 * Math.sin(r)) / g;
+        const dst = (v0 * v0 * Math.sin(2 * r)) / BSM_G;
+        const tm = (2 * v0 * Math.sin(r)) / BSM_G;
         b.innerHTML += '<tr><td>' + a + '°</td><td>' + Math.round(dst) + ' m</td><td>' + tm.toFixed(1) + ' s</td></tr>';
     }
-    document.getElementById('rt-title').innerText = "TABLE DE TIR — " + m.name.toUpperCase();
+    document.getElementById('rt-title').innerText = "Table de tir — " + m.name;
     openPanel('range-table-modal');
 }
 

@@ -7,7 +7,7 @@
     <meta name="description" content="Simulation de tir de mortier pour l'airsoft — carte tactique temps réel.">
 
     <!-- PWA -->
-    <meta name="theme-color" content="#101710">
+    <meta name="theme-color" content="#0A0F0F">
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
     <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
@@ -17,26 +17,26 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="BSM">
 
-    <!-- Polices -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
-
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="kestrel.css">
 </head>
 <body>
 
-    <!-- ═══════════ LOBBY ═══════════ -->
+    <!-- ═══════════ ACCUEIL ═══════════ -->
     <div id="lobby-screen">
-        <div class="lobby-card">
-            <img src="LogoBSM.png" class="lobby-logo" alt="Logo B.S.M." onerror="this.style.display='none'">
-            <h1 class="lobby-title">BRAVO&nbsp;SIERRA<span>MORTAR</span></h1>
-            <p class="lobby-sub">Simulation de tir indirect — Airsoft</p>
+        <div class="home-scene"><span class="home-credit">© IGN</span></div>
+        <div id="net-status" class="home-status">Connexion…</div>
+        <div class="home-panel">
+            <div class="home-brand">
+                <img src="LogoBSM.png" class="lobby-logo" alt="Bravo Sierra Mortar" onerror="this.style.display='none'">
+                <h1 class="lobby-title">MORTAR</h1>
+            </div>
+            <p class="lobby-sub">Simulation de tir indirect — airsoft</p>
 
             <div id="lobby-main" class="mode-section active">
-                <button class="lobby-btn primary" onclick="openCreateMenu()">Créer une partie</button>
-                <button class="lobby-btn" onclick="openJoinMenu()">Rejoindre une partie</button>
+                <button class="menu-entry" onclick="openCreateMenu()"><strong>Créer une partie</strong><span>Vous êtes l'organisateur</span></button>
+                <button class="menu-entry" onclick="openJoinMenu()"><strong>Rejoindre une partie</strong><span>Code de session ou QR code</span></button>
             </div>
 
             <div id="lobby-create" class="mode-section">
@@ -48,8 +48,8 @@
                 </div>
                 <div id="qrcode-container"></div>
                 <p class="hint">Vous serez <strong>administrateur</strong> : réglages, journal et vision totale.</p>
-                <button class="lobby-btn primary" onclick="submitCreate()">Lancer la partie</button>
-                <button class="lobby-btn ghost" onclick="resetLobby()">← Retour</button>
+                <button class="btn btn-primary" onclick="submitCreate()">Lancer la partie</button>
+                <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
             <div id="lobby-join" class="mode-section">
@@ -58,7 +58,7 @@
                 <input type="text" id="join-seed-input" class="lobby-input" maxlength="10" placeholder="Ex : A1B2C3" autocomplete="off" style="text-transform:uppercase;">
                 <label class="field-label" for="join-pseudo">Votre pseudo</label>
                 <input type="text" id="join-pseudo" class="lobby-input" maxlength="16" placeholder="Ex : Bravo-2" autocomplete="off">
-                <label class="field-label">Votre poste</label>
+                <span class="field-label">Votre poste</span>
                 <div class="role-picker">
                     <button type="button" class="role-opt selected" data-role="blue" onclick="selectRole(this)">
                         <img src="image_7.png" alt=""><span>Cdt Bleu</span>
@@ -66,133 +66,149 @@
                     <button type="button" class="role-opt" data-role="red" onclick="selectRole(this)">
                         <img src="image_8.png" alt=""><span>Cdt Rouge</span>
                     </button>
-                    <button type="button" class="role-opt" data-role="obs" onclick="selectRole(this)">
-                        <span class="role-emoji">👁</span><span>Observateur</span>
+                    <button type="button" class="role-opt" data-role="obs" data-ico="eye" onclick="selectRole(this)">
+                        <span>Observateur</span>
                     </button>
                 </div>
-                <button class="lobby-btn primary" onclick="submitJoin()">Rejoindre</button>
-                <button class="lobby-btn" onclick="startScanner()">📷 Scanner un QR code</button>
-                <button class="lobby-btn ghost" onclick="resetLobby()">← Retour</button>
+                <button class="btn btn-primary" onclick="submitJoin()">Rejoindre</button>
+                <button class="btn" data-ico="camera" onclick="startScanner()">Scanner un QR code</button>
+                <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
-            <div class="lobby-footer"><span id="net-status">● connexion…</span> · B.S.M. v42</div>
+            <div class="lobby-footer">B.S.M. v46</div>
         </div>
     </div>
 
     <!-- ═══════════ CARTE ═══════════ -->
     <div id="map"></div>
 
-    <!-- ═══════════ BARRE DE MENU ═══════════ -->
+    <div id="hud" class="map-hud">
+        <div id="hud-live" class="hud-live"><span class="live-dot"></span><span id="hud-mode">Local</span></div>
+        <div><strong id="hud-name" class="hud-name"></strong> · <span id="hud-role"></span></div>
+        <button class="hud-code" id="hud-code" onclick="copySessionCode()" title="Copier le code de session"></button>
+        <div id="hud-wind" class="hud-wind"></div>
+    </div>
+
+    <!-- ═══════════ BOUTONS DE CARTE ═══════════ -->
     <nav class="menu-bar" id="game-ui">
-        <button class="icon-btn" data-panel="fire-panel" onclick="togglePanel('fire-panel')" title="Contrôle de tir"><span class="ib-ico">🎯</span><span class="ib-lbl">Tir</span></button>
-        <button class="icon-btn" data-panel="tools-panel" onclick="togglePanel('tools-panel')" title="Outils"><span class="ib-ico">🧭</span><span class="ib-lbl">Outils</span></button>
-        <button class="icon-btn" data-panel="players-panel" onclick="togglePanel('players-panel')" title="Effectifs"><span class="ib-ico">👥</span><span class="ib-lbl">Équipe</span></button>
-        <button class="icon-btn" id="menu-btn-logs" data-panel="logs-panel" onclick="togglePanel('logs-panel')" title="Journal"><span class="ib-ico">📜</span><span class="ib-lbl">Journal</span></button>
-        <button class="icon-btn" id="menu-btn-settings" data-panel="settings-modal" onclick="togglePanel('settings-modal')" title="Réglages"><span class="ib-ico">⚙️</span><span class="ib-lbl">Réglages</span></button>
+        <button class="icon-btn" data-ico="fire" data-panel="fire-panel" onclick="togglePanel('fire-panel')" title="Contrôle de tir"><span class="ib-lbl">Tir</span></button>
+        <button class="icon-btn" data-ico="device" data-panel="kestrel-panel" onclick="togglePanel('kestrel-panel'); Kestrel.show()" title="Matériel : Kestrel"><span class="ib-lbl">Matériel</span></button>
+        <button class="icon-btn" data-ico="compass" data-panel="tools-panel" onclick="togglePanel('tools-panel')" title="Outils"><span class="ib-lbl">Outils</span></button>
+        <button class="icon-btn" data-ico="group" data-panel="players-panel" onclick="togglePanel('players-panel')" title="Effectifs"><span class="ib-lbl">Équipe</span></button>
+        <button class="icon-btn" data-ico="list" id="menu-btn-logs" data-panel="logs-panel" onclick="togglePanel('logs-panel')" title="Journal"><span class="ib-lbl">Journal</span></button>
+        <button class="icon-btn" data-ico="gear" id="menu-btn-settings" data-panel="settings-modal" onclick="togglePanel('settings-modal')" title="Réglages"><span class="ib-lbl">Réglages</span></button>
     </nav>
 
     <!-- ═══════════ PANNEAU DE TIR ═══════════ -->
     <div id="fire-panel" class="draggable-panel">
-        <div class="panel-header" id="header-fire"><span class="ph-title">CONTRÔLE DE TIR</span><button class="close-btn" onclick="closePanel('fire-panel')" aria-label="Fermer">✕</button></div>
+        <div class="panel-header" id="header-fire"><span class="ph-title">Contrôle de tir</span><button class="close-btn" data-ico="close" onclick="closePanel('fire-panel')" aria-label="Fermer"></button></div>
         <div class="panel-body">
         <div class="split-container">
             <div class="col-team col-blue">
-                <div class="team-title title-blue"><img src="image_7.png" class="team-ico" alt="">ÉQUIPE BLEUE</div>
+                <div class="team-title title-blue"><img src="image_7.png" class="team-ico" alt="">Équipe bleue</div>
                 <div class="section">
-                    <label>Mortier</label><select id="blue-mortar" class="input-blue"></select>
-                    <label>Obus</label><select id="blue-shell" class="input-blue"></select>
+                    <label for="blue-mortar">Mortier</label><select id="blue-mortar" class="input-blue"></select>
+                    <label for="blue-shell">Obus</label><select id="blue-shell" class="input-blue"></select>
                 </div>
                 <div class="section">
-                    <button class="action-btn pos-btn input-blue" onclick="setPos('blue')">📍 Placer le mortier</button>
+                    <button class="action-btn pos-btn" data-ico="pin" onclick="setPos('blue')">Placer le mortier</button>
                     <div class="data-line">Pos : <span id="blue-pos-display" class="mono">--</span></div>
                 </div>
                 <div class="section aim-grid">
-                    <div><label>Azimut (°)</label><input type="number" id="blue-az" value="0" min="0" max="360" step="0.5" class="input-blue"></div>
-                    <div><label>Hausse (°)</label><input type="number" id="blue-el" value="45" min="10" max="89" step="0.5" class="input-blue"></div>
+                    <div><label for="blue-az">Azimut (°)</label><input type="number" id="blue-az" value="0" min="0" max="360" step="0.5" class="input-blue"></div>
+                    <div><label for="blue-el">Hausse (°)</label><input type="number" id="blue-el" value="45" min="10" max="89" step="0.5" class="input-blue"></div>
                 </div>
-                <button class="fire-btn fire-btn-blue" onclick="fire('blue')">🔥 FEU</button>
-                <button class="action-btn input-blue" onclick="openAnalysis('blue')">📈 Données du tir</button>
+                <button class="fire-btn fire-btn-blue" data-ico="boom" onclick="fire('blue')">Feu</button>
+                <button class="action-btn" data-ico="pulse" onclick="openAnalysis('blue')">Données du tir</button>
                 <div class="results">
                     <div class="data-line">Impact : <span id="blue-imp-lat" class="copy-val mono" onclick="copyVal(this)">--</span> <span id="blue-imp-lng" class="copy-val mono" onclick="copyVal(this)">--</span></div>
                     <div class="data-line">Dist : <span id="blue-res-dist" class="mono">--</span> · TdV : <span id="blue-res-time" class="mono tdv">--</span></div>
-                    <a id="blue-gps" class="gps-link" target="_blank" rel="noopener">🧭 Impact → ouvrir dans le GPS</a>
+                    <a id="blue-gps" class="gps-link" data-ico="pin" target="_blank" rel="noopener"> Impact : ouvrir dans le GPS</a>
                 </div>
             </div>
             <div class="col-team col-red">
-                <div class="team-title title-red"><img src="image_8.png" class="team-ico" alt="">ÉQUIPE ROUGE</div>
+                <div class="team-title title-red"><img src="image_8.png" class="team-ico" alt="">Équipe rouge</div>
                 <div class="section">
-                    <label>Mortier</label><select id="red-mortar" class="input-red"></select>
-                    <label>Obus</label><select id="red-shell" class="input-red"></select>
+                    <label for="red-mortar">Mortier</label><select id="red-mortar" class="input-red"></select>
+                    <label for="red-shell">Obus</label><select id="red-shell" class="input-red"></select>
                 </div>
                 <div class="section">
-                    <button class="action-btn pos-btn input-red" onclick="setPos('red')">📍 Placer le mortier</button>
+                    <button class="action-btn pos-btn" data-ico="pin" onclick="setPos('red')">Placer le mortier</button>
                     <div class="data-line">Pos : <span id="red-pos-display" class="mono">--</span></div>
                 </div>
                 <div class="section aim-grid">
-                    <div><label>Azimut (°)</label><input type="number" id="red-az" value="180" min="0" max="360" step="0.5" class="input-red"></div>
-                    <div><label>Hausse (°)</label><input type="number" id="red-el" value="45" min="10" max="89" step="0.5" class="input-red"></div>
+                    <div><label for="red-az">Azimut (°)</label><input type="number" id="red-az" value="180" min="0" max="360" step="0.5" class="input-red"></div>
+                    <div><label for="red-el">Hausse (°)</label><input type="number" id="red-el" value="45" min="10" max="89" step="0.5" class="input-red"></div>
                 </div>
-                <button class="fire-btn fire-btn-red" onclick="fire('red')">🔥 FEU</button>
-                <button class="action-btn input-red" onclick="openAnalysis('red')">📈 Données du tir</button>
+                <button class="fire-btn fire-btn-red" data-ico="boom" onclick="fire('red')">Feu</button>
+                <button class="action-btn" data-ico="pulse" onclick="openAnalysis('red')">Données du tir</button>
                 <div class="results">
                     <div class="data-line">Impact : <span id="red-imp-lat" class="copy-val mono" onclick="copyVal(this)">--</span> <span id="red-imp-lng" class="copy-val mono" onclick="copyVal(this)">--</span></div>
                     <div class="data-line">Dist : <span id="red-res-dist" class="mono">--</span> · TdV : <span id="red-res-time" class="mono tdv">--</span></div>
-                    <a id="red-gps" class="gps-link" target="_blank" rel="noopener">🧭 Impact → ouvrir dans le GPS</a>
+                    <a id="red-gps" class="gps-link" data-ico="pin" target="_blank" rel="noopener"> Impact : ouvrir dans le GPS</a>
                 </div>
             </div>
         </div>
         </div>
     </div>
 
+    <!-- ═══════════ MATÉRIEL : KESTREL ═══════════ -->
+    <div id="kestrel-panel" class="draggable-panel" tabindex="-1">
+        <div class="panel-header" id="header-kestrel"><span class="ph-title">Matériel · Kestrel 5700</span><button class="close-btn" data-ico="close" onclick="closePanel('kestrel-panel')" aria-label="Fermer"></button></div>
+        <div class="panel-body"><div id="kestrel-mount"></div></div>
+    </div>
+
     <!-- ═══════════ OUTILS ═══════════ -->
     <div id="tools-panel" class="draggable-panel">
-        <div class="panel-header" id="header-tools"><span class="ph-title">OUTILS</span><button class="close-btn" onclick="closePanel('tools-panel')" aria-label="Fermer">✕</button></div>
+        <div class="panel-header" id="header-tools"><span class="ph-title">Outils</span><button class="close-btn" data-ico="close" onclick="closePanel('tools-panel')" aria-label="Fermer"></button></div>
         <div class="panel-body">
         <div class="section">
-            <label>🔊 Audio</label>
+            <div class="section-title" data-ico="sound">Audio</div>
             <label class="check-row"><input type="checkbox" id="enable-sound" checked onchange="toggleSound(this.checked)"> Effets sonores (départ, sifflement, impact)</label>
         </div>
         <div class="section">
-            <label>🌬️ Vent &amp; météo</label>
+            <div class="section-title" data-ico="wind">Vent &amp; météo</div>
             <div class="wind-row">
                 <div class="wind-compass">
                     <span class="wc-label wc-n">N</span><span class="wc-label wc-e">E</span><span class="wc-label wc-s">S</span><span class="wc-label wc-w">O</span>
                     <div id="wind-arrow" class="wind-arrow"></div>
                 </div>
                 <div class="weather-info-box">
-                    <div>Force <span id="disp-wind-s" class="w-val">--</span> m/s</div>
-                    <div>Dir. <span id="disp-wind-d" class="w-val">--</span>°</div>
-                    <div>Temp. <span id="disp-temp" class="w-val">--</span>°C</div>
+                    <span>Force</span><b><span id="disp-wind-s" class="w-val">--</span> m/s</b>
+                    <span>Direction</span><b><span id="disp-wind-d" class="w-val">--</span>°</b>
+                    <span>Température</span><b><span id="disp-temp" class="w-val">--</span> °C</b>
+                    <span>Humidité</span><b><span id="disp-hum" class="w-val">--</span> %</b>
+                    <span>Pression</span><b><span id="disp-press" class="w-val">--</span> hPa</b>
                 </div>
             </div>
         </div>
         <div class="section">
-            <label>🗺️ Fond de carte (overlay)</label>
+            <div class="section-title" data-ico="image">Fond de carte (overlay)</div>
             <input type="file" id="overlay-up" accept="image/*">
-            <label>Opacité</label>
+            <label for="op-range">Opacité</label>
             <input type="range" id="op-range" min="0" max="1" step="0.05" value="0.7">
-            <button class="action-btn danger-btn" onclick="delOverlay()">Supprimer l'overlay</button>
+            <button class="action-btn danger-btn" data-ico="trash" onclick="delOverlay()">Supprimer l'overlay</button>
         </div>
         <div class="section">
-            <label>📐 Rapporteur / calque</label>
+            <div class="section-title" data-ico="ruler">Rapporteur / calque</div>
             <input type="file" id="tool-upload" accept="image/*">
             <button class="action-btn" onclick="toggleProtractor()">Afficher / masquer</button>
-            <label>Rotation</label><input type="range" id="tool-rot" min="0" max="360" value="0" oninput="updateTool(this.value,'rot')">
-            <label>Taille</label><input type="range" id="tool-size" min="100" max="800" value="300" oninput="updateTool(this.value,'size')">
+            <label for="tool-rot">Rotation</label><input type="range" id="tool-rot" min="0" max="360" value="0" oninput="updateTool(this.value,'rot')">
+            <label for="tool-size">Taille</label><input type="range" id="tool-size" min="100" max="800" value="300" oninput="updateTool(this.value,'size')">
         </div>
         <div class="section">
-            <label>🖍️ Dessin tactique</label>
+            <div class="section-title" data-ico="pencil">Dessin tactique</div>
             <div class="btn-row">
-                <button id="btn-draw-free" class="action-btn" onclick="toggleDraw('free')">✏️ Crayon</button>
-                <button id="btn-draw-line" class="action-btn" onclick="toggleDraw('line')">📏 Ligne</button>
+                <button id="btn-draw-free" class="action-btn" data-ico="pencil" onclick="toggleDraw('free')">Crayon</button>
+                <button id="btn-draw-line" class="action-btn" data-ico="line" onclick="toggleDraw('line')">Ligne</button>
             </div>
-            <button class="action-btn danger-btn" onclick="clearDraw()">Tout effacer</button>
+            <button class="action-btn danger-btn" data-ico="trash" onclick="clearDraw()">Tout effacer</button>
         </div>
         <div class="section">
-            <label>📊 Tables de tir</label>
+            <div class="section-title" data-ico="grid">Tables de tir</div>
             <div class="btn-row">
-                <button class="action-btn input-blue" onclick="genTable('blue')">Bleue</button>
-                <button class="action-btn input-red" onclick="genTable('red')">Rouge</button>
+                <button class="action-btn" onclick="genTable('blue')">Bleue</button>
+                <button class="action-btn" onclick="genTable('red')">Rouge</button>
             </div>
         </div>
         </div>
@@ -200,7 +216,7 @@
 
     <!-- ═══════════ JOURNAL ═══════════ -->
     <div id="logs-panel" class="draggable-panel">
-        <div class="panel-header" id="header-log"><span class="ph-title">JOURNAL DE GUERRE</span><button class="close-btn" onclick="closePanel('logs-panel')" aria-label="Fermer">✕</button></div>
+        <div class="panel-header" id="header-log"><span class="ph-title">Journal de guerre</span><button class="close-btn" data-ico="close" onclick="closePanel('logs-panel')" aria-label="Fermer"></button></div>
         <div class="panel-body">
             <div id="logs-container"><div class="hint" style="padding:8px;">En attente de transmissions…</div></div>
         </div>
@@ -208,7 +224,7 @@
 
     <!-- ═══════════ EFFECTIFS ═══════════ -->
     <div id="players-panel" class="draggable-panel">
-        <div class="panel-header" id="header-pl"><span class="ph-title">EFFECTIFS</span><button class="close-btn" onclick="closePanel('players-panel')" aria-label="Fermer">✕</button></div>
+        <div class="panel-header" id="header-pl"><span class="ph-title">Effectifs</span><button class="close-btn" data-ico="close" onclick="closePanel('players-panel')" aria-label="Fermer"></button></div>
         <div class="panel-body">
             <div id="session-info" class="session-info"></div>
             <div id="players-list-container"></div>
@@ -217,57 +233,61 @@
 
     <!-- ═══════════ RÉGLAGES (ADMIN) ═══════════ -->
     <div id="settings-modal" class="draggable-panel">
-        <div class="panel-header" id="header-set"><span class="ph-title">RÉGLAGES · ADMIN</span><button class="close-btn" onclick="closePanel('settings-modal')" aria-label="Fermer">✕</button></div>
+        <div class="panel-header" id="header-set"><span class="ph-title">Réglages · admin</span><button class="close-btn" data-ico="close" onclick="closePanel('settings-modal')" aria-label="Fermer"></button></div>
         <div class="panel-body">
         <div class="section">
-            <label>🌦️ Météo globale</label>
+            <div class="section-title" data-ico="wind">Météo globale</div>
             <div class="btn-row">
-                <input type="text" id="city-name" placeholder="Ville…" style="flex:1;">
-                <button class="action-btn" style="width:auto;" onclick="fetchWeather()">SCAN</button>
+                <input type="text" id="city-name" placeholder="Ville…" aria-label="Ville">
+                <button class="action-btn" style="flex:0 0 auto; width:auto;" onclick="fetchWeather()">Relever</button>
             </div>
-            <div class="btn-row" style="margin-top:6px;">
-                <input type="number" id="man-wind-s" placeholder="m/s" title="Vitesse du vent (m/s)">
-                <input type="number" id="man-wind-d" placeholder="dir °" title="Direction du vent (°)">
-                <input type="number" id="man-temp" placeholder="°C" title="Température (°C)">
+            <div class="btn-row">
+                <div><label for="man-wind-s">Vent m/s</label><input type="number" id="man-wind-s" min="0" step="0.1"></div>
+                <div><label for="man-wind-d">Dir. °</label><input type="number" id="man-wind-d"></div>
+                <div><label for="man-temp">Temp. °C</label><input type="number" id="man-temp" step="0.5"></div>
             </div>
-            <button class="action-btn" onclick="applyManualWeather()">Appliquer météo manuelle</button>
+            <div class="btn-row">
+                <div><label for="man-hum">Humidité %</label><input type="number" id="man-hum" min="1" max="100"></div>
+                <div><label for="man-press">Pression hPa</label><input type="number" id="man-press" min="500" max="1100"></div>
+            </div>
+            <button class="action-btn" onclick="applyManualWeather()">Appliquer la météo manuelle</button>
         </div>
         <div class="section">
-            <label>⚖️ Règles de simulation</label>
+            <div class="section-title" data-ico="gear">Règles de simulation</div>
             <label class="check-row"><input type="checkbox" id="enable-weather" checked onchange="updateSettings('weather', this.checked)"> Effets météo actifs</label>
             <label class="check-row"><input type="checkbox" id="enable-dispersion" checked onchange="updateSettings('dispersion', this.checked)"> Dispersion balistique</label>
-            <label class="check-row"><input type="checkbox" id="enable-reveal" onchange="updateSettings('revealEnemy', this.checked)"> 👁 Révéler les mortiers ennemis à tous</label>
-            <label class="check-row"><input type="checkbox" id="enable-cb" onchange="updateSettings('counterBattery', this.checked)"> 📡 Contre-batterie : zone d'origine des tirs ennemis</label>
-            <p class="hint" style="margin:4px 0 0; text-align:left;">Plus un mortier tire du même endroit, plus la zone estimée se resserre.</p>
+            <label class="check-row"><input type="checkbox" id="enable-reveal" onchange="updateSettings('revealEnemy', this.checked)"> Révéler les mortiers ennemis à tous</label>
+            <label class="check-row"><input type="checkbox" id="enable-cb" onchange="updateSettings('counterBattery', this.checked)"> Contre-batterie : zone d'origine des tirs ennemis</label>
+            <p class="hint">Plus un mortier tire du même endroit, plus la zone estimée se resserre.</p>
         </div>
         <div class="section">
-            <label>💥 Impacts au sol</label>
+            <div class="section-title" data-ico="boom">Impacts au sol</div>
             <div class="btn-row">
-                <div style="flex:1;"><label>Max affichés</label><input type="number" id="set-decal-max" min="0" step="1" value="30" onchange="updateSettings('decalMax', Math.max(0, parseInt(this.value)||0))"></div>
-                <div style="flex:1;"><label>Durée (min)</label><input type="number" id="set-decal-ttl" min="0" step="1" value="0" onchange="updateSettings('decalTtl', Math.max(0, parseFloat(this.value)||0))"></div>
+                <div><label for="set-decal-max">Max affichés</label><input type="number" id="set-decal-max" min="0" step="1" value="30" onchange="updateSettings('decalMax', Math.max(0, parseInt(this.value)||0))"></div>
+                <div><label for="set-decal-ttl">Durée (min)</label><input type="number" id="set-decal-ttl" min="0" step="1" value="0" onchange="updateSettings('decalTtl', Math.max(0, parseFloat(this.value)||0))"></div>
             </div>
-            <p class="hint" style="margin:4px 0 0; text-align:left;">0 = illimité. Les impacts les plus anciens s'effacent d'abord.</p>
+            <p class="hint">0 = illimité. Les impacts les plus anciens s'effacent d'abord.</p>
         </div>
         <div class="section">
-            <label>➕ Nouveau mortier</label>
+            <div class="section-title" data-ico="plus">Nouveau mortier</div>
             <div class="btn-row">
-                <input type="text" id="new-m-name" placeholder="Nom">
-                <input type="number" id="new-m-v0" placeholder="V0 (m/s)">
+                <input type="text" id="new-m-name" placeholder="Nom" aria-label="Nom du mortier">
+                <input type="number" id="new-m-v0" placeholder="V0 (m/s)" aria-label="Vitesse initiale en m/s">
             </div>
             <button class="action-btn" onclick="addMortar()">Ajouter le mortier</button>
         </div>
         <div class="section">
-            <label>➕ Nouvel obus</label>
-            <input type="text" id="new-s-name" placeholder="Nom">
-            <div class="btn-row">
-                <input type="number" id="new-s-w" placeholder="Poids (kg)">
-                <input type="number" id="new-s-disp" placeholder="Dispersion" value="1.0" step="0.1">
-                <input type="number" id="new-s-tnt" placeholder="TNT" value="1.0" step="0.1">
+            <div class="section-title" data-ico="plus">Nouvel obus</div>
+            <input type="text" id="new-s-name" placeholder="Nom" aria-label="Nom de l'obus">
+            <div class="btn-row" style="margin-top:8px;">
+                <div><label for="new-s-w">Poids kg</label><input type="number" id="new-s-w"></div>
+                <div><label for="new-s-disp">Dispersion</label><input type="number" id="new-s-disp" value="1.0" step="0.1"></div>
+                <div><label for="new-s-tnt">TNT</label><input type="number" id="new-s-tnt" value="1.0" step="0.1"></div>
             </div>
             <button class="action-btn" onclick="addShell()">Ajouter l'obus</button>
         </div>
         <div class="section">
-            <label>🧹 Maintenance</label>
+            <div class="section-title" data-ico="trash">Maintenance</div>
             <button class="action-btn danger-btn" onclick="adminClearShots()">Effacer tous les tirs de la carte</button>
         </div>
         </div>
@@ -275,7 +295,7 @@
 
     <!-- ═══════════ ANALYSE ═══════════ -->
     <div id="data-modal" class="draggable-panel">
-        <div class="panel-header" id="header-data"><span class="ph-title">ANALYSE DU TIR</span><button class="close-btn" onclick="closePanel('data-modal')" aria-label="Fermer">✕</button></div>
+        <div class="panel-header" id="header-data"><span class="ph-title">Analyse du tir</span><button class="close-btn" data-ico="close" onclick="closePanel('data-modal')" aria-label="Fermer"></button></div>
         <div class="panel-body">
             <div id="data-text-content" class="data-grid"></div>
             <div class="chart-title">Profil de trajectoire (altitude)</div>
@@ -287,7 +307,7 @@
 
     <!-- ═══════════ TABLE DE TIR ═══════════ -->
     <div id="range-table-modal" class="draggable-panel">
-        <div class="panel-header" id="header-rt"><span class="ph-title" id="rt-title">TABLE DE TIR</span><button class="close-btn" onclick="closePanel('range-table-modal')" aria-label="Fermer">✕</button></div>
+        <div class="panel-header" id="header-rt"><span class="ph-title" id="rt-title">Table de tir</span><button class="close-btn" data-ico="close" onclick="closePanel('range-table-modal')" aria-label="Fermer"></button></div>
         <div class="panel-body">
             <table id="rt-table">
                 <thead><tr><th>Hausse</th><th>Distance</th><th>Temps de vol</th></tr></thead>
@@ -301,7 +321,10 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <script src="calc.js"></script>
+    <script src="icons.js"></script>
     <script src="app.js"></script>
+    <script src="kestrel.js"></script>
     <script type="module" src="net.js"></script>
 </body>
 </html>

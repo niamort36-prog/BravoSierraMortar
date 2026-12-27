@@ -1,10 +1,14 @@
 /* ════════════════════════════════════════════════════════════
-   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v48)
+   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v49)
    ════════════════════════════════════════════════════════════ */
 
 /* ─────────── État global ─────────── */
-var mortars = [{ name: "81mm LLR", v0: 250 }, { name: "120mm RT", v0: 320 }];
-var shells  = [{ name: "HE", w: 4.2, disp: 1.0, tnt: 1.0 }, { name: "SMK", w: 3.8, disp: 1.5, tnt: 0.5, smoke: true }];
+/* Valeurs de jeu pour l'airsoft, pas des données d'armes réelles. Nouveaux venus en fin de liste : les index d'origine ne bougent pas. */
+var mortars = [{ name: "81mm LLR", v0: 250, cal: 81 }, { name: "120mm RT", v0: 320, cal: 120 },
+    { name: "60mm Commando", v0: 150, cal: 60 }, { name: "50mm Léger", v0: 80, cal: 50 }];
+var shells  = [{ name: "HE", w: 4.2, disp: 1.0, tnt: 1.0, cals: [81, 120] }, { name: "SMK", w: 3.8, disp: 1.5, tnt: 0.5, smoke: true, cals: [81, 120] },
+    { name: "HE 60", w: 2.4, disp: 0.9, tnt: 0.6, cals: [60] }, { name: "SMK 60", w: 2.2, disp: 1.3, tnt: 0.3, smoke: true, cals: [60] },
+    { name: "HE 50", w: 2.0, disp: 0.8, tnt: 0.4, cals: [50] }, { name: "SMK 50", w: 1.8, disp: 1.2, tnt: 0.2, smoke: true, cals: [50] }];
 const ARSENAL = { mortars: mortars, shells: shells };   // fournis d'origine, non supprimables
 var wData   = { s: 5, d: 45, t: 15, h: 50, p: 1013 };   // vent m/s, origine °, °C, humidité %, hPa
 var settings = { revealEnemy: false, counterBattery: false, decalMax: 30, decalTtl: 0, smokeMin: 3, cease: false, ammo: 0, reload: 0 };
@@ -598,7 +602,7 @@ function renderAimZones() {
     });
     ['-mortar', '-shell'].forEach(sfx => {
         const el = document.getElementById(t + sfx);
-        if (el) el.addEventListener('change', () => queueAim(t));
+        if (el) el.addEventListener('change', () => { if (sfx === '-mortar') updateLists(); queueAim(t); });
     });
 });
 
@@ -1119,12 +1123,22 @@ function adminClearShots() {
 
 /* ═══════════════ LISTES & MÉTÉO ═══════════════ */
 
+/* Un obus d'origine ne va que dans les mortiers de son calibre ; les ajouts de l'admin, sans calibre, vont partout. */
+function shellFits(s, m) { return !s.cals || !m || !m.cal || s.cals.includes(m.cal); }
+
 function updateLists() {
     ['blue', 'red'].forEach(function (t) {
         const mS = document.getElementById(t + '-mortar');
         if (mS) { const cur = mS.value; mS.innerHTML = ""; mortars.forEach((m, i) => mS.innerHTML += '<option value="' + i + '">' + esc(m.name) + ' (' + esc(m.v0) + ' m/s)</option>'); if (cur && mortars[+cur]) mS.value = cur; }
         const sS = document.getElementById(t + '-shell');
-        if (sS) { const cur = sS.value; sS.innerHTML = ""; shells.forEach((s, i) => sS.innerHTML += '<option value="' + i + '">' + esc(s.name) + (s.smoke ? ' · fumigène' : '') + '</option>'); if (cur && shells[+cur]) sS.value = cur; }
+        if (sS) {
+            const cur = sS.value, was = cur ? shells[+cur] : null, m = mS && mortars[+mS.value];
+            sS.innerHTML = "";
+            shells.forEach((s, i) => { if (shellFits(s, m)) sS.innerHTML += '<option value="' + i + '">' + esc(s.name) + (s.smoke ? ' · fumigène' : '') + '</option>'; });
+            // l'obus choisi reste s'il convient ; sinon le même genre (explosif ou fumigène) dans le nouveau calibre
+            const pick = was && shellFits(was, m) ? +cur : shells.findIndex(s => shellFits(s, m) && !s.smoke === !(was && was.smoke));
+            if (pick >= 0) sS.value = String(pick);
+        }
     });
 }
 
@@ -1247,10 +1261,10 @@ function setArsenal(type, added) {
     const picks = ['blue', 'red'].map(t => [t, document.getElementById(t + (isM ? '-mortar' : '-shell'))]).map(([t, el]) => [t, el, old[+el.value]]);
     if (isM) mortars = list; else shells = list;
     updateLists();
-    picks.forEach(([t, el, was]) => {
-        const i = was ? list.findIndex(x => x.name === was.name) : 0;
-        el.value = String(Math.max(0, i));
-        if (i < 0 && myIdentity && canControl(t)) toast("« " + was.name + " » a été supprimé : l'équipe " + TEAM_LABEL[t] + " passe sur « " + list[0].name + " »", "warn");
+    picks.forEach(p => { p[3] = p[2] ? list.findIndex(x => x.name === p[2].name) : 0; p[1].value = String(Math.max(0, p[3])); });
+    updateLists();   // les obus proposés suivent le mortier retrouvé
+    picks.forEach(([t, el, was, i]) => {
+        if (i < 0 && myIdentity && canControl(t)) toast("« " + was.name + " » a été supprimé : l'équipe " + TEAM_LABEL[t] + " passe sur « " + list[+el.value].name + " »", "warn");
     });
     refreshOwnAims();
     document.getElementById(type + '-added').innerHTML = list.filter(x => x.key).map(x =>

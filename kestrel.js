@@ -59,7 +59,8 @@ const Kestrel = (function () {
         'data': 'données', 'Avg': 'Moy', 'Out of range': 'Hors portée', 'Data stored': 'Relevé stocké',
         'Wind capture ON': 'Capture vent ON', 'Wind capture OFF': 'Capture vent OFF', 'Log cleared': 'Journal effacé',
         'Units applied': 'Unités appliquées', 'Restored': 'Réinitialisé', 'Cal complete': 'Calibré', 'Captured': 'Capturé',
-        'Rotate 3x': 'Tournez 3 fois', 'Point back of unit': 'Dos de l’appareil', 'into the wind': 'face au vent',
+        'Heading': 'Cap', 'Stop': 'Arrêter', 'Set North': 'Nord ici', 'Adjust': 'Correction', 'No compass': 'Pas de boussole', 'Start first': 'Démarrez d’abord',
+        'Point back of unit': 'Dos de l’appareil', 'into the wind': 'face au vent',
         'Start Capture': 'Démarrer', 'End Capture': 'Terminer', 'Tap target': 'Touchez la cible', 'on the map': 'sur la carte',
         'Place your mortar': 'Placez d’abord', 'on the map first': 'le mortier', 'No data': 'Aucune donnée',
         'Press red key': 'Touche rouge', 'Clear log?': 'Effacer ?', 'Factory restore?': 'Réinitialiser ?', 'Delete gun?': 'Supprimer ?',
@@ -81,7 +82,7 @@ const Kestrel = (function () {
         eunit: '°', wunit: '°',
         targets: [0, 1, 2, 3, 4].map(() => ({ tr: 500, dof: 0, ts: 0, td: 'R' })), tgt: 0,
         refAlt: 0, refBaro: 1013.25,
-        guns: [], gun: 0, shell: 0, log: []
+        guns: [], gun: 0, shell: 0, log: [], north: 0
     };
 
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -99,6 +100,7 @@ const Kestrel = (function () {
     let stack = [newHome()], meas = 0, page = 0;
     let mma = {}, flashMsg = null, flashTimer = null, lastStore = 0, pick = null;
     let holdTimer = null, repeatTimer = null, battLevel = '100%';
+    const sensor = { on: false, raw: null, ask: false, drawn: 0 };   // boussole du téléphone
 
     function load() {
         const d = JSON.parse(JSON.stringify(DEFAULTS));
@@ -111,10 +113,14 @@ const Kestrel = (function () {
     const tr = s => (cfg.lang === 'fr' && FR[s]) || s;
     const now = () => new Date(Date.now() + cfg.clockOffset);
     const weatherOn = () => document.getElementById('enable-weather').checked;
-    const gunList = () => mortars.map(m => ({ name: m.name, v0: +m.v0, game: true })).concat(cfg.guns);
+    const gunList = () => mortars.map(m => ({ name: m.name, v0: +m.v0, cal: m.cal, game: true })).concat(cfg.guns);
     const gunIndex = () => clamp(cfg.gun, 0, gunList().length - 1);
     const gun = () => gunList()[gunIndex()];
-    const shell = () => shells[clamp(cfg.shell, 0, shells.length - 1)];
+    const gunShells = () => shells.filter(s => shellFits(s, gun()));
+    const shell = () => {
+        const s = shells[clamp(cfg.shell, 0, shells.length - 1)], ok = gunShells();
+        return ok.includes(s) ? s : ok[0] || s;
+    };
     const bulletWeight = () => gun().game ? +shell().w : gun().w;
     const target = () => cfg.targets[cfg.tgt];
     const top = () => stack[stack.length - 1];
@@ -137,6 +143,7 @@ const Kestrel = (function () {
             ws: +wData.s, wd: +wData.d, t: +wData.t,
             rh: wData.h != null ? +wData.h : 50, p: wData.p != null ? +wData.p : 1013.25
         };
+        if (sensor.raw != null) live.hd = heading();
         const stamp = live.ws + '|' + live.wd;
         if (stamp !== windStamp) { windStamp = stamp; wind = { wd: live.wd, ws1: live.ws, ws2: live.ws }; }
         /* 0,15 tour/s par m/s ; au-delà de 3,5 tours/s l'hélice semblerait tourner à l'envers à 60 images/s */
@@ -145,9 +152,46 @@ const Kestrel = (function () {
     }
     const envNow = () => env.lock ? env : live;
 
+    /* ─────────── Boussole ─────────── */
+    /* Le GPS ne donne une direction qu'en marchant : on lit la boussole, téléphone à plat, haut vers l'avant.
+       Elle ne sert qu'aux mesures du mode Météo (cap, vent de travers, vent de face). */
+    const EVENTS = ['deviceorientationabsolute', 'deviceorientation'];
+    const heading = () => (sensor.raw + cfg.north) % 360;
+    const aimed = r => r.hd != null ? r.hd : target().dof;   // cap de l'appareil, sinon direction de la cible
+
+    function orient(e) {
+        const raw = e.webkitCompassHeading != null ? e.webkitCompassHeading        // iPhone
+            : e.absolute && e.alpha != null ? 360 - e.alpha : null;                // Android : alpha tourne à l'envers
+        if (raw == null) return;
+        const turned = (window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 0;
+        sensor.raw = (raw + turned + 360) % 360;
+        if (live) live.hd = heading();
+        if (Date.now() - sensor.drawn > 200 && document.getElementById('kestrel-panel').classList.contains('open')) { sensor.drawn = Date.now(); render(); }
+    }
+    function compassStop() {
+        EVENTS.forEach(n => window.removeEventListener(n, orient));
+        sensor.on = false; sensor.raw = null;
+        if (live) delete live.hd;
+    }
+    function compassStart() {
+        const D = window.DeviceOrientationEvent;
+        const none = () => { compassStop(); flash('No compass'); render(); };
+        const listen = () => {
+            sensor.on = true;
+            EVENTS.forEach(n => window.addEventListener(n, orient));
+            setTimeout(() => { if (sensor.on && sensor.raw == null) none(); }, 2000);   // PC : aucun capteur ne répond
+            render();
+        };
+        if (!D) return none();
+        if (!D.requestPermission) return listen();
+        D.requestPermission().then(r => r === 'granted' ? listen() : none(), none);   // iPhone
+    }
+    /* L'iPhone n'accorde la boussole que sur un « clic » : la demande attend la fin de l'appui. */
+    function askCompass() { if (sensor.ask) { sensor.ask = false; compassStart(); } }
+
     function value(id, r) {
-        const a = atmos(r.t, r.rh, r.p, r.ws, r.wd, target().dof, cfg.refAlt, cfg.refBaro);
-        return { dir: r.wd, wind: r.ws, cross: Math.abs(a.cross), head: a.head, temp: r.t, chill: a.chill, rh: r.rh,
+        const a = atmos(r.t, r.rh, r.p, r.ws, r.wd, aimed(r), cfg.refAlt, cfg.refBaro);
+        return { dir: r.hd != null ? r.hd : r.wd, wind: r.ws, cross: Math.abs(a.cross), head: a.head, temp: r.t, chill: a.chill, rh: r.rh,
             heat: a.heat, dew: a.dew, wet: a.wet, baro: a.baro, alt: a.alt, station: r.p, da: a.densAlt }[id];
     }
 
@@ -388,7 +432,7 @@ const Kestrel = (function () {
             const items = [
                 { l: 'Gun', v: g.name, adj: d => { cfg.gun = (gunIndex() + d + list.length) % list.length; },
                     sel: g.game ? null : () => push('rename', { name: g.name.split(''), pos: 0 }) },
-                g.game ? { l: 'BF', v: shell().name, adj: d => { cfg.shell = (cfg.shell + d + shells.length) % shells.length; } } : lock('BF', '--'),
+                g.game ? { l: 'BF', v: shell().name, adj: d => { const ok = gunShells(); cfg.shell = shells.indexOf(ok[(ok.indexOf(shell()) + d + ok.length) % ok.length]); } } : lock('BF', '--'),
                 g.game ? lock('MV', g.v0 + ' m/s') : num('MV', g, 'v0', 30, 1000, 1, g.v0 + ' m/s'),
                 g.game ? lock('BW', (+shell().w).toFixed(1) + ' kg') : num('BW', g, 'w', 0.5, 20, 0.1, g.w.toFixed(1) + ' kg'),
                 lock('BD', (parseInt(g.name, 10) || '--') + ' mm'),
@@ -435,9 +479,15 @@ const Kestrel = (function () {
                 push('gun');
             })
         ]),
-        compass: e => [
-            lock('Rotate 3x', e.t ? Math.min(100, Math.round((Date.now() - e.t) / 100)) + '%' : ''),
-            task('Start', () => { e.t = Date.now(); })
+        compass: () => [
+            lock('Heading', sensor.raw == null ? '--' : pad3(heading()) + '°'),
+            task(sensor.on ? 'Stop' : 'Start', () => { if (sensor.on) compassStop(); else sensor.ask = true; }),
+            task('Set North', () => {
+                if (sensor.raw == null) return flash('Start first');
+                cfg.north = Math.round(360 - sensor.raw) % 360;
+                flash('Cal complete');
+            }),
+            { l: 'Adjust', v: ((cfg.north + 540) % 360) - 180 + '°', adj: (d, m) => { cfg.north = (cfg.north + d * (m || 1) + 360) % 360; } }
         ]
     };
 
@@ -604,7 +654,7 @@ const Kestrel = (function () {
             const raw = value(m.id, live);
             let big = fmt(m.id, m.id === 'head' ? Math.abs(raw) : raw), tail = '';
             if (m.id === 'dir') { big = pad3(raw) + '°'; tail = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(raw / 45) % 8]; }
-            if (m.id === 'cross') tail = atmos(live.t, live.rh, live.p, live.ws, live.wd, target().dof, 0, 1013).cross >= 0 ? 'R' : 'L';
+            if (m.id === 'cross') tail = atmos(live.t, live.rh, live.p, live.ws, live.wd, aimed(live), 0, 1013).cross >= 0 ? 'R' : 'L';
             if (m.id === 'head') tail = raw >= 0 ? 'H' : 'T';
             s += text(81, 60, big, big.length > 5 ? 32 : 40, 'middle') + (tail ? text(81, 79, tail, 15, 'middle') : '');
             return s + footer(['enter', 'settings']);
@@ -771,7 +821,6 @@ const Kestrel = (function () {
         if (cfg.autoStore && Date.now() - lastStore >= cfg.rate * 1000) { lastStore = Date.now(); store(); save(); }
         const e = top();
         if (e.id === 'windcap' && e.state) { e.n++; e.peak = Math.max(e.peak, live.ws); }
-        if (e.id === 'compass' && e.t && Date.now() - e.t >= 10000) { pop(); flash('Cal complete'); }
         if (lightOn && Date.now() - lightAt > 60000) lightOn = false;
         if (cfg.shutdown && Date.now() - lastAct > cfg.shutdown * 60000) return powerOff();
         if (document.getElementById('kestrel-panel').classList.contains('open')) render();
@@ -882,7 +931,7 @@ const Kestrel = (function () {
             });
             ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => el.addEventListener(n, () => { el.classList.remove('down'); release(); }));
             /* activation sans pointeur (lecteur d'écran) */
-            el.addEventListener('click', ev => { if (ev.detail === 0) keyboard(k); });
+            el.addEventListener('click', ev => { if (ev.detail === 0) keyboard(k); askCompass(); });
             el.addEventListener('contextmenu', ev => ev.preventDefault());
         });
         /* Déplacement : on attrape l'appareil par tout ce qui n'est pas une touche */
@@ -919,7 +968,7 @@ const Kestrel = (function () {
     }
 
     function keyboard(k) {
-        if (k !== 'power') return key(k, 1);
+        if (k !== 'power') { key(k, 1); return askCompass(); }
         if (on) powerOff(); else powerOn();
     }
 

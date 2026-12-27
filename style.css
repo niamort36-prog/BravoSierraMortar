@@ -125,6 +125,10 @@ button.danger-btn:hover { border-color: var(--danger); background: rgba(255, 77,
     content: ''; position: absolute; z-index: -1; inset: 0 -1.2rem; background: var(--gold); opacity: 0; transition: opacity .12s;
     clip-path: polygon(9px 0, 100% 0, calc(100% - 9px) 100%, 0 100%);
 }
+.game-row { display: flex; align-items: center; gap: .8rem; border-bottom: 1px solid var(--line); }
+.game-row .menu-entry { flex: 1; min-width: 0; }
+.game-row .close-btn { flex: none; }
+.game-row + .game-row strong { font-size: clamp(1.2rem, 3.6vw, 1.6rem); }
 .menu-entry:focus-visible { outline: none; }
 .menu-entry:focus-visible::before { opacity: 1; }
 .menu-entry:focus-visible :is(strong, span) { color: var(--bg); }

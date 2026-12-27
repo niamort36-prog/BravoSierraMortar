@@ -41,6 +41,16 @@ function solveShot(v0, shellW, range, dofDeg, windS, windFromDeg, tempC, weather
     return { el: el, az: az, corr: ((az - dofDeg + 540) % 360) - 180, time: f.time, drift: f.drift };
 }
 
+/* Vent à un instant (ms, heure du serveur) : le vent moyen, avec une rafale toutes les 15 s. Son moment, sa durée (4,5 à 9 s)
+   et sa force (de 40 % à toute la rafale annoncée) ne dépendent que de l'heure : tous les appareils ont le même vent. */
+function gustWind(windS, gust, ms) {
+    const s = +windS || 0, g = +gust || 0, n = Math.floor(ms / 15000);
+    if (g <= s) return s;
+    const rnd = k => { const x = Math.sin(n % 100000 * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+    const x = (ms / 15000 - n - 0.4 * rnd(1)) / (0.3 + 0.3 * rnd(2));
+    return x > 0 && x < 1 ? s + (g - s) * (0.4 + 0.6 * rnd(3)) * Math.pow(Math.sin(Math.PI * x), 2) : s;
+}
+
 /* Grandeurs dérivées d'un relevé : température °C, humidité %, pression station hPa, vent m/s. */
 function atmos(t, rh, p, ws, wd, heading, refAlt, refBaro) {
     const rd = Math.PI / 180;
@@ -72,4 +82,4 @@ function atmos(t, rh, p, ws, wd, heading, refAlt, refBaro) {
     };
 }
 
-if (typeof module !== 'undefined') module.exports = { flight, solveShot, atmos };
+if (typeof module !== 'undefined') module.exports = { flight, solveShot, atmos, gustWind };

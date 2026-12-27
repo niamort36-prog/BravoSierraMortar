@@ -232,6 +232,6 @@ function startNetwork(seed) {
         if (s.counterBattery !== undefined) applySetting('counterBattery', s.counterBattery);
         if (s.decalMax !== undefined) applySetting('decalMax', s.decalMax);
         if (s.decalTtl !== undefined) applySetting('decalTtl', s.decalTtl);
-        ['smokeMin', 'ammo', 'reload', 'cease', 'emp', 'gas', 'gasWind', ...Object.keys(FX_LIMITS)].forEach(k => { if (s[k] !== undefined) applySetting(k, s[k]); });
+        ['smokeMin', 'ammo', 'reload', 'cease', 'emp', 'gas', 'gasWind', 'gusts', ...Object.keys(FX_LIMITS)].forEach(k => { if (s[k] !== undefined) applySetting(k, s[k]); });
     });
 }

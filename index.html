@@ -35,6 +35,7 @@
             <p class="lobby-sub">Simulation de tir indirect — airsoft</p>
 
             <div id="lobby-main" class="mode-section active">
+                <div id="lobby-games"></div>
                 <button class="menu-entry" onclick="openCreateMenu()"><strong>Créer une partie</strong><span>Vous êtes l'organisateur</span></button>
                 <button class="menu-entry" onclick="openJoinMenu()"><strong>Rejoindre une partie</strong><span>Code d'équipe, code orga ou QR code</span></button>
             </div>
@@ -65,7 +66,7 @@
                 <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
-            <div class="lobby-footer">B.S.M. v53</div>
+            <div class="lobby-footer">B.S.M. v54</div>
         </div>
     </div>
 
@@ -186,6 +187,7 @@
                 <div><label for="obj-radius">Zone (m)</label><input type="number" id="obj-radius" min="5" max="500" step="5" value="25"></div>
                 <div style="flex:2"><label for="obj-see">Visible par</label><select id="obj-see"><option value="">Tout le monde</option><option value="blue">Équipe bleue</option><option value="red">Équipe rouge</option><option value="orga">Organisateurs</option></select></div>
             </div>
+            <div id="obj-burn-row"><label for="obj-burn">Fumée noire une fois détruit</label><select id="obj-burn"></select></div>
             <button class="action-btn" data-ico="pin" onclick="addObjective()">Placer sur la carte</button>
             <p class="hint">Comptent les obus explosifs qui tombent dans la zone (rayon). En puissance, chaque obus retire son TNT : HE 1 ; HE 60 0,6 ; HE 50 0,4.</p>
             <div id="objectives-list"></div>
@@ -199,6 +201,7 @@
                 </div>
                 <div class="weather-info-box">
                     <span>Force</span><b><span id="disp-wind-s" class="w-val">--</span> m/s</b>
+                    <span>Rafales</span><b><span id="disp-wind-g" class="w-val">--</span></b>
                     <span>Direction</span><b><span id="disp-wind-d" class="w-val">--</span>°</b>
                     <span>Température</span><b><span id="disp-temp" class="w-val">--</span> °C</b>
                     <span>Humidité</span><b><span id="disp-hum" class="w-val">--</span> %</b>
@@ -253,6 +256,7 @@
         <div class="panel-body">
             <div id="session-info" class="session-info"></div>
             <div id="players-list-container"></div>
+            <button class="action-btn danger-btn" data-ico="back" onclick="quitGame()">Quitter la partie</button>
         </div>
     </div>
 
@@ -268,18 +272,21 @@
             </div>
             <div class="btn-row">
                 <div><label for="man-wind-s">Vent m/s</label><input type="number" id="man-wind-s" min="0" step="0.1"></div>
+                <div><label for="man-wind-g">Rafales m/s</label><input type="number" id="man-wind-g" min="0" step="0.1"></div>
                 <div><label for="man-wind-d">Dir. °</label><input type="number" id="man-wind-d"></div>
-                <div><label for="man-temp">Temp. °C</label><input type="number" id="man-temp" step="0.5"></div>
             </div>
             <div class="btn-row">
+                <div><label for="man-temp">Temp. °C</label><input type="number" id="man-temp" step="0.5"></div>
                 <div><label for="man-hum">Humidité %</label><input type="number" id="man-hum" min="1" max="100"></div>
                 <div><label for="man-press">Pression hPa</label><input type="number" id="man-press" min="500" max="1100"></div>
             </div>
+            <p class="hint">Rafales : le vent monte par à-coups jusqu'à cette vitesse. 0 = vent régulier. La case « Rafales de vent », plus bas, les coupe.</p>
             <button class="action-btn" onclick="applyManualWeather()">Appliquer la météo manuelle</button>
         </div>
         <div class="section">
             <div class="section-title" data-ico="gear">Règles de simulation</div>
             <label class="check-row"><input type="checkbox" id="enable-weather" checked onchange="updateSettings('weather', this.checked)"> Effets météo actifs</label>
+            <label class="check-row"><input type="checkbox" id="set-gusts" checked onchange="updateSettings('gusts', this.checked)"> Rafales de vent</label>
             <label class="check-row"><input type="checkbox" id="enable-dispersion" checked onchange="updateSettings('dispersion', this.checked)"> Dispersion balistique</label>
             <label class="check-row"><input type="checkbox" id="enable-reveal" onchange="updateSettings('revealEnemy', this.checked)"> Révéler les mortiers ennemis à tous</label>
             <label class="check-row"><input type="checkbox" id="enable-cb" onchange="updateSettings('counterBattery', this.checked)"> Contre-batterie : zone d'origine des tirs ennemis</label>
@@ -389,6 +396,8 @@
                     <li><b>Organisateur :</b> « Créer une partie ». Vous êtes l'administrateur.</li>
                     <li><b>Joueurs :</b> « Rejoindre une partie » avec le code reçu ou son QR code.</li>
                     <li>Les codes bleu, rouge et orga se partagent depuis le bouton « Équipe ». Le code de session sert seulement à relier la partie dans BSE MapLink.</li>
+                    <li><b>Retrouver sa partie :</b> si la page se recharge ou si le téléphone ferme l'application, vous revenez dans la partie. L'accueil garde vos 3 dernières parties sous « Reprendre ».</li>
+                    <li><b>Quitter :</b> bouton « Équipe », puis « Quitter la partie ».</li>
                     <li>Pour installer l'application sur le téléphone : menu du navigateur, puis « Ajouter à l'écran d'accueil ».</li>
                 </ul>
             </details>
@@ -428,8 +437,8 @@
                     <li>Chaque modèle propose sa solidité, par exemple 1 pour un camion ou un groupe d'infanterie, 3 pour un char, 5 pour un bunker. Vous pouvez la changer.</li>
                     <li><b>Solidité en obus :</b> le nombre d'obus explosifs à mettre dans la zone, quel que soit le calibre.</li>
                     <li><b>Solidité en puissance :</b> chaque obus retire son TNT. Une cible à 2 demande deux HE, ou cinq HE 50.</li>
-                    <li>Un objectif détruit reste en place. Les véhicules et les grandes installations dégagent une fumée noire qui suit le vent. S'il était caché, l'équipe qui l'a détruit le découvre.</li>
-                    <li>Dans la liste : le curseur tourne l'objet, un appui sur les coordonnées les copie, la clé remet en état, la corbeille supprime.</li>
+                    <li>Un objectif détruit reste en place. Les véhicules et les grandes installations dégagent une fumée noire qui suit le vent, pendant la durée choisie. S'il était caché, l'équipe qui l'a détruit le découvre.</li>
+                    <li>Dans la liste : le curseur tourne l'objet, le menu « Fumée » change sa durée même après la destruction, un appui sur les coordonnées les copie, la clé remet en état, la corbeille supprime.</li>
                 </ul>
             </details>
             <details>
@@ -461,6 +470,7 @@
                     <li>Avec haut et bas, choisissez <b>Wind Spd</b> (vitesse du vent, « Vent » en français) ou <b>Direction</b> (d'où il vient ; avec la boussole, là où vous pointez). Température, humidité, pression et altitude sont au même endroit.</li>
                     <li>Gauche et droite changent de page : valeur actuelle, mini/moyenne/maxi, graphique.</li>
                     <li>Sur la page mini/moyenne/maxi, Entrée démarre la mesure, puis l'arrête, puis l'efface.</li>
+                    <li>S'il y a des rafales, la vitesse monte et redescend. Laissez tourner cette mesure une minute pour connaître le vent moyen et la plus forte rafale : l'obus subit le vent du moment où il part.</li>
                 </ol>
                 <h4>Boussole du téléphone</h4>
                 <ol>
@@ -504,8 +514,8 @@
             <details>
                 <summary>Réglages (administrateur)</summary>
                 <ul>
-                    <li><b>Météo :</b> relevée d'après une ville, ou saisie à la main.</li>
-                    <li><b>Règles :</b> effets météo, dispersion, révélation des pièces, contre-batterie.</li>
+                    <li><b>Météo :</b> relevée d'après une ville, ou saisie à la main. Le relevé prend aussi les rafales, si la station les donne.</li>
+                    <li><b>Règles :</b> effets météo, rafales, dispersion, révélation des pièces, contre-batterie.</li>
                     <li><b>Impacts et fumigènes :</b> nombre affiché et durée.</li>
                     <li><b>Obus spéciaux :</b> activer l'IEM et le toxique, régler leur zone, leur durée et le délai avant élimination.</li>
                     <li><b>Munitions :</b> obus par équipe et délai de recharge (0 = illimité).</li>

@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════
-   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v53)
+   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v54)
    ════════════════════════════════════════════════════════════ */
 
 /* ─────────── État global ─────────── */
@@ -14,9 +14,9 @@ var shells  = [{ name: "HE", w: 4.2, disp: 1.0, tnt: 1.0, cals: [81, 120] }, { n
 const FX = { emp: { name: 'IEM', color: '#38bdf8' }, gas: { name: 'Toxique', color: '#4ade80' } };
 const FX_LIMITS = { empRadius: [10, 1000], empMin: [1, 60], gasRadius: [10, 500], gasMin: [1, 60], gasDelay: [0, 600] };   // m, min, m, min, s
 const ARSENAL = { mortars: mortars, shells: shells };   // fournis d'origine, non supprimables
-var wData   = { s: 5, d: 45, t: 15, h: 50, p: 1013 };   // vent m/s, origine °, °C, humidité %, hPa
+var wData   = { s: 5, d: 45, t: 15, h: 50, p: 1013 };   // vent m/s, origine °, °C, humidité %, hPa ; g = rafales m/s, absent ou 0 = aucune
 var settings = { revealEnemy: false, counterBattery: false, decalMax: 30, decalTtl: 0, smokeMin: 3, cease: false, ammo: 0, reload: 0,
-    emp: false, empRadius: 100, empMin: 5, gas: false, gasRadius: 40, gasMin: 3, gasDelay: 30, gasWind: true };
+    emp: false, empRadius: 100, empMin: 5, gas: false, gasRadius: 40, gasMin: 3, gasDelay: 30, gasWind: true, gusts: true };
 var fired = { blue: { n: 0, at: 0 }, red: { n: 0, at: 0 } };   // obus tirés et heure (serveur) du dernier
 var clockOffset = 0;                                           // horloge du serveur − horloge de l'appareil, en ms
 var teams = { blue: { pos: null, marker: null, lastShot: null }, red: { pos: null, marker: null, lastShot: null } };
@@ -209,6 +209,8 @@ var pendingRole = 'admin';                  // poste choisi avec un code orga
 var teamCodes = {}, justCreated = false;    // teamCodes = { blue, red, orga }, reçus du serveur
 const CODE_LABEL = { blue: 'Équipe bleue', red: 'Équipe rouge', orga: 'Organisateurs', session: 'Session MapLink' };
 
+const ROLE_LABEL = { admin: 'Admin', obs: 'Observateur', blue: 'Cdt Bleu', red: 'Cdt Rouge' };
+
 /* 6 caractères, sans I, O, 0 ni 1 : ils se dictent à la radio sans confusion */
 function newCode() {
     const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -314,11 +316,114 @@ function startLocal(seed, pseudo, role) {
     if (list) list.innerHTML = playerRowHTML({ name: pseudo, role: role });
 }
 
+/* ─────────── Parties gardées sur l'appareil ─────────── */
+/* bsm-games : les 3 dernières parties, la plus récente d'abord. bsm-open : celle où l'on joue, reprise d'office quand la
+   page se recharge. En ligne, tout revient du serveur ; une partie locale n'existe qu'ici, donc avec tout son contenu. */
+var resuming = null, gameReady = false;   // gameReady : partie relue en entier, on peut l'enregistrer sans rien écraser
+
+function readGames() {
+    try { const g = JSON.parse(localStorage.getItem('bsm-games')); return Array.isArray(g) ? g : []; } catch (e) { return []; }
+}
+function writeGames(list) { try { localStorage.setItem('bsm-games', JSON.stringify(list.slice(0, 3))); } catch (e) {} }
+
+/* Dans l'onglet (rechargement) et sur l'appareil (téléphone qui a fermé l'application) ; null = plus de partie ouverte */
+function markOpen(id) {
+    try { [sessionStorage, localStorage].forEach(s => { if (id) s.setItem('bsm-open', id); else s.removeItem('bsm-open'); }); } catch (e) {}
+}
+
+function gameId() { return (isOnlineGame ? '' : 'L-') + currentSeed; }
+
+function saveGame() {
+    if (!gameReady || !map) return;
+    const c = map.getCenter(), g = { id: gameId(), seed: currentSeed, name: myIdentity.name, role: myIdentity.role, at: Date.now(), view: [c.lat, c.lng, map.getZoom()] };
+    if (!isOnlineGame) g.local = {
+        wData: wData, fired: fired, shots: allShots, seq: localShotSeq, objectives: objectives, pos: { blue: teams.blue.pos, red: teams.red.pos },
+        settings: Object.assign({ weather: document.getElementById('enable-weather').checked, dispersion: document.getElementById('enable-dispersion').checked }, settings),
+        mortars: mortars.filter(x => x.key), shells: shells.filter(x => x.key)
+    };
+    writeGames([g].concat(readGames().filter(x => x.id !== g.id)));
+    markOpen(g.id);
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
+window.addEventListener('pagehide', saveGame);
+
+function restoreLocal(l) {
+    wData = l.wData; updateWindUI();
+    setArsenal('mortars', l.mortars); setArsenal('shells', l.shells);
+    Object.keys(l.settings).forEach(k => applySetting(k, l.settings[k]));
+    ['blue', 'red'].forEach(t => { if (l.pos[t]) { teams[t].pos = l.pos[t]; renderTeamMarker(t); updatePosDisplay(t); } });
+    applyFired(l.fired);
+    localShotSeq = l.seq;
+    Object.keys(l.shots).forEach(k => ingestShot(k, l.shots[k]));
+    applyObjectives(l.objectives);
+}
+
+async function resumeGame(id) {
+    const g = readGames().find(x => x.id === id);
+    if (!g || myIdentity || resuming) return;
+    if (g.local) return startLocal(g.seed, g.name, g.role);
+    resuming = id; renderGames();
+    let found = null, err = '';
+    try { found = await window.BSMNet.lookup(g.seed); } catch (e) { err = "Réseau trop faible : touchez « Reprendre » pour réessayer"; }
+    // Sans réponse, ou si le joueur a ouvert un autre menu entre-temps, on reste à l'accueil
+    if (found && !myIdentity && document.getElementById('lobby-main').classList.contains('active')) return launchGame(g.seed, g.name, g.role);
+    resuming = null;
+    if (!found && !err) { writeGames(readGames().filter(x => x.id !== id)); err = "Cette partie n'existe plus"; }
+    renderGames();
+    if (!found) toast(err, "err");
+}
+
+/* Le module réseau ne se charge qu'à l'ouverture de la page : sans lui, on la recharge */
+function tapResume(id) {
+    const list = readGames(), g = list.find(x => x.id === id);
+    if (!g || g.local || window.BSMNet) return resumeGame(id);
+    g.at = Date.now(); writeGames(list); markOpen(id); location.reload();
+}
+
+function forgetGame(id) {
+    if (!confirm("Retirer cette partie de l'accueil ?")) return;
+    writeGames(readGames().filter(x => x.id !== id));
+    renderGames();
+}
+
+function renderGames() {
+    document.getElementById('lobby-games').innerHTML = readGames().map(g => {
+        const key = ' data-id="' + esc(g.id) + '"', when = new Date(g.at).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+        return '<div class="game-row"><button class="menu-entry"' + key + ' onclick="tapResume(this.dataset.id)"><strong>' + (resuming === g.id ? 'Reprise…' : 'Reprendre') + '</strong><span>' +
+            esc(g.name) + ' · ' + esc(ROLE_LABEL[g.role] || g.role) + (g.local ? ' · partie locale' : '') + '<br>' + when + '</span></button>' +
+            '<button class="close-btn" aria-label="Retirer cette partie" title="Retirer cette partie"' + key + ' onclick="forgetGame(this.dataset.id)">' + icon('trash') + '</button></div>';
+    }).join('');
+}
+renderGames();
+if (readGames().length) ['create-pseudo', 'join-pseudo'].forEach(id => { document.getElementById(id).value = readGames()[0].name; });
+
+/* Au rechargement : retour dans la partie. Sur téléphone, aussi quand l'application a été fermée, pendant 24 h.
+   Un lien d'invitation passe avant. */
+function autoResume() {
+    let id = null;
+    try { id = sessionStorage.getItem('bsm-open') || (window.matchMedia('(pointer: coarse)').matches ? localStorage.getItem('bsm-open') : null); } catch (e) {}
+    const g = readGames().find(x => x.id === id);
+    if (!g || /[?&]code=/.test(location.search) || Date.now() - g.at > 24 * 3600e3) return;
+    if (!g.local && !window.BSMNet) return toast("Réseau indisponible : touchez « Reprendre » une fois connecté", "err");
+    resumeGame(id);
+}
+document.addEventListener('DOMContentLoaded', autoResume);   // après net.js, chargé ou non
+
+function quitGame() {
+    if (!confirm("Quitter la partie ? Vous pourrez la reprendre depuis l'accueil.")) return;
+    saveGame();
+    gameReady = false;
+    markOpen(null);
+    location.replace(location.pathname);
+}
+
 /* Transition lobby → jeu, commune aux modes local et en ligne */
 function enterGame(seed, pseudo, role, online) {
     myIdentity = { name: pseudo, role: role };
     currentSeed = seed;
     isOnlineGame = !!online;
+    const back = readGames().find(g => g.id === gameId());   // déjà venu : même endroit de la carte
+    if (/[?&]code=/.test(location.search)) window.history.replaceState(null, '', location.pathname);   // recharger ne doit pas redemander le code
     document.body.classList.add('role-' + role);
 
     stopScanner();
@@ -334,6 +439,7 @@ function enterGame(seed, pseudo, role, online) {
 
     setTimeout(() => {
         if (map) map.invalidateSize();
+        if (back && back.view) map.setView([back.view[0], back.view[1]], back.view[2]);
         updateLists();
         updateWindUI();
         renderSessionInfo();
@@ -345,6 +451,9 @@ function enterGame(seed, pseudo, role, online) {
         pickObjModel();
         initNotifications();
         renderAimZones();
+        if (back && back.local) restoreLocal(back.local);
+        gameReady = true;
+        saveGame();
         if (justCreated && online) openPanel('players-panel');   // les codes à partager
         if (!isMobile()) {
             [["fire-panel", "header-fire"], ["tools-panel", "header-tools"], ["players-panel", "header-pl"],
@@ -358,7 +467,7 @@ function enterGame(seed, pseudo, role, online) {
 }
 
 function showHud() {
-    const role = { admin: 'Admin', obs: 'Observateur', blue: 'Cdt Bleu', red: 'Cdt Rouge' }[myIdentity.role] || myIdentity.role;
+    const role = ROLE_LABEL[myIdentity.role] || myIdentity.role;
     document.getElementById('hud').classList.add('on');
     document.getElementById('hud-live').classList.toggle('online', isOnlineGame);
     document.getElementById('hud-mode').textContent = isOnlineGame ? 'En direct' : 'Local';
@@ -804,7 +913,8 @@ function fire(t) {
 
     // Balistique du jeu (calc.js) : température, temps de vol, dérive due au vent
     const weatherOn = document.getElementById('enable-weather').checked;
-    const { dist, time, hMax, drift } = flight(v0, el, parseFloat(s.w), wData.s, wData.t, weatherOn);
+    // Rafale en cours comprise ; elle joue même si les effets météo (vent moyen et température) sont coupés
+    const { dist, time, hMax, drift } = flight(v0, el, parseFloat(s.w), windNow() - (weatherOn ? 0 : +wData.s || 0), weatherOn ? wData.t : 15, true);
 
     // Dispersion balistique
     let dd = 0, da = 0;
@@ -1054,7 +1164,7 @@ setInterval(enforceShotLimits, 10000);
 /* Placés par les organisateurs. Un obus explosif qui tombe dans la zone entame la solidité ; à zéro, l'objectif est détruit
    mais reste en place. L'appareil qui tire connaît l'impact : il l'inscrit dans l'objectif, à l'heure où l'obus tombera.
    Les coups au but survivent donc à l'effacement des tirs. */
-var objectives = {};    // clé → { name, model, rot, lat, lng, radius, see, need, tnt, hits: { … { at, team, by, tnt } } }
+var objectives = {};    // clé → { name, model, rot, lat, lng, radius, see, need, tnt, burn, hits: { … { at, team, by, tnt } } }
 var objViews = [], objTimer = null, objSeen = {};
 /* Images cible-<clé>.webp : intact à gauche, détruit à droite, haut de l'image au nord. m = largeur réelle d'une vue, en mètres.
    need = solidité proposée, en obus ou en TNT (un HE vaut 1 dans les deux cas). smoke = brûle une fois
@@ -1072,6 +1182,19 @@ const OBJ_MODELS = {
 };
 document.getElementById('obj-model').innerHTML = [...new Set(Object.values(OBJ_MODELS).map(m => m.g))].map(g => '<optgroup label="' + g + '">' +
     Object.keys(OBJ_MODELS).filter(k => OBJ_MODELS[k].g === g).map(k => '<option value="' + k + '">' + OBJ_MODELS[k].name + '</option>').join('') + '</optgroup>').join('');
+
+/* Durée de la fumée d'un objectif détruit (burn), en minutes ; absente = jusqu'à la fin */
+function burnOptions(burn, prefix) {
+    return ['', 0, 1, 2, 5, 10, 15, 30, 60].map(v => '<option value="' + v + '"' + (v === (typeof burn === 'number' ? burn : '') ? ' selected' : '') + '>' +
+        prefix + (v === '' ? 'jusqu\'à la fin' : v === 0 ? 'aucune' : v + ' min') + '</option>').join('');
+}
+document.getElementById('obj-burn').innerHTML = burnOptions('', '');
+
+/* Temps de fumée restant, en ms */
+function burnLeft(o, st, now) {
+    if (!st.by || !OBJ_MODELS[objModel(o)].smoke) return 0;
+    return typeof o.burn === 'number' ? st.by.at + o.burn * 60000 - now : Infinity;
+}
 
 function objModel(o) { return Object.keys(OBJ_MODELS).includes(o.model) ? o.model : 'char'; }
 
@@ -1132,9 +1255,11 @@ function renderObjectives() {
         const el = document.createElement('div');
         el.innerHTML = objSkin(o, st.by);
         const view = { key: k, o: o, model: L.svgOverlay(el, squareBounds(o, 1), { pane: 'superPane' }).addTo(map).setZIndex(GROUND.model) };
-        if (st.by && OBJ_MODELS[objModel(o)].smoke) {
-            const sm = document.createElement('div');
-            sm.innerHTML = '<div class="smoke windy black"><b style="animation-delay:' + ((st.by.at - now) / 1000).toFixed(1) + 's"><i></i><i></i><i></i></b></div>';
+        const left = burnLeft(o, st, now);
+        if (left > 0) {
+            next = Math.min(next, left);
+            const sm = document.createElement('div');   // elle se dissipe pendant ses 8 dernières secondes
+            sm.innerHTML = '<div class="smoke windy black"' + (left < Infinity ? ' style="animation:smoke-hide 8s ' + (left / 1000 - 8).toFixed(1) + 's ease forwards"' : '') + '><b style="animation-delay:' + ((st.by.at - now) / 1000).toFixed(1) + 's"><i></i><i></i><i></i></b></div>';
             view.smoke = L.svgOverlay(sm, squareBounds(o, 1), { pane: 'superPane' }).addTo(map).setZIndex(GROUND.smoke);
         }
         objViews.push(view);
@@ -1154,7 +1279,8 @@ function listObjectives(now) {
         return '<div class="obj-row"><div class="obj-thumb" id="thumb-' + esc(k) + '">' + objSkin(o, st.by) + '</div>' +
             '<span>' + esc(o.name) + ' <em' + (st.by ? ' class="done"' : '') + '>' + esc(st.text) + '</em><br><span class="copy-val mono" onclick="copyVal(this)">' + fmtLatLng(o) + '</span></span>' +
             (st.got ? btn('repairObjective', 'Remettre en état', 'repair') : '') + btn('removeObjective', 'Supprimer', 'trash') +
-            '<input type="range" min="0" max="359" value="' + (+o.rot || 0) + '"' + key + ' aria-label="Orientation de ' + esc(o.name) + '" oninput="turnObjective(this.dataset.key, this.value)" onchange="setObjective(this.dataset.key + \'/rot\', +this.value)"></div>';
+            '<input type="range" min="0" max="359" value="' + (+o.rot || 0) + '"' + key + ' aria-label="Orientation de ' + esc(o.name) + '" oninput="turnObjective(this.dataset.key, this.value)" onchange="setObjective(this.dataset.key + \'/rot\', +this.value)">' +
+            (OBJ_MODELS[objModel(o)].smoke ? '<select' + key + ' aria-label="Durée de la fumée de ' + esc(o.name) + '" onchange="setObjective(this.dataset.key + \'/burn\', this.value ? +this.value : null)">' + burnOptions(o.burn, 'Fumée : ') + '</select>' : '') + '</div>';
     }).join('');
 }
 
@@ -1166,7 +1292,9 @@ function turnObjective(k, deg) {
 }
 
 function pickObjModel() {
-    document.getElementById('obj-need').value = OBJ_MODELS[objModel({ model: document.getElementById('obj-model').value })].need;
+    const m = OBJ_MODELS[objModel({ model: document.getElementById('obj-model').value })];
+    document.getElementById('obj-need').value = m.need;
+    document.getElementById('obj-burn-row').hidden = !m.smoke;
     previewObjective();
 }
 
@@ -1198,6 +1326,7 @@ function addObjective() {
         model: model, rot: +val('obj-rot') || 0, see: val('obj-see'), radius: num('obj-radius', 5, 500, 25),
         need: tnt ? num('obj-need', 0.1, 100, 1) : Math.round(num('obj-need', 1, 100, 1)), tnt: tnt
     };
+    if (OBJ_MODELS[model].smoke && val('obj-burn')) o.burn = +val('obj-burn');
     pickPoint("Touchez la carte pour placer « " + o.name + " »", pos => {
         setObjective('o' + Date.now(), Object.assign(o, pos));
         document.getElementById('obj-name').value = '';
@@ -1424,15 +1553,19 @@ function updateWindUI() {
         a.style.color = col;
     }
     const ds = document.getElementById('disp-wind-s'); if (ds) ds.innerText = (+wData.s).toFixed(1);
+    const gusty = settings.gusts && +wData.g > +wData.s, dg = document.getElementById('disp-wind-g'); if (dg) dg.innerText = gusty ? (+wData.g).toFixed(1) + ' m/s' : 'aucune';
     const dd = document.getElementById('disp-wind-d'); if (dd) dd.innerText = Math.round(wData.d);
     const dt = document.getElementById('disp-temp'); if (dt) dt.innerText = Math.round(wData.t);
     const h = wData.h != null ? wData.h : 50, p = wData.p != null ? wData.p : 1013;   // anciennes sessions
     const dh = document.getElementById('disp-hum'); if (dh) dh.innerText = Math.round(h);
     const dp = document.getElementById('disp-press'); if (dp) dp.innerText = Math.round(p);
     const hud = document.getElementById('hud-wind');
-    if (hud) hud.textContent = 'Vent ' + (+wData.s).toFixed(1) + ' m/s · ' + String(Math.round(wData.d)).padStart(3, '0') + '° · ' + Math.round(wData.t) + ' °C';
+    if (hud) hud.textContent = 'Vent ' + (+wData.s).toFixed(1) + (gusty ? '–' + (+wData.g).toFixed(1) : '') + ' m/s · ' + String(Math.round(wData.d)).padStart(3, '0') + '° · ' + Math.round(wData.t) + ' °C';
     placeObjectives();
 }
+
+/* Vent de cet instant, le même sur tous les appareils */
+function windNow() { return gustWind(wData.s, settings.gusts ? wData.g : 0, Date.now() + clockOffset); }
 
 function pushWeather(nd) {
     if (isOnlineGame && window.BSMNet) window.BSMNet.updateWeather(nd);
@@ -1446,20 +1579,23 @@ function fetchWeather() {
         .then(r => r.json())
         .then(d => {
             if (!d || !d.wind || !d.main) throw new Error(d && d.message ? d.message : "réponse invalide");
-            pushWeather({ s: d.wind.speed, d: d.wind.deg || 0, t: d.main.temp, h: d.main.humidity, p: d.main.grnd_level || d.main.pressure });
-            toast("Météo « " + d.name + " » appliquée", "ok");
+            const g = d.wind.gust || 0;   // toutes les stations ne la donnent pas
+            pushWeather({ s: d.wind.speed, g: g, d: d.wind.deg || 0, t: d.main.temp, h: d.main.humidity, p: d.main.grnd_level || d.main.pressure });
+            toast("Météo « " + d.name + " » appliquée · " + (g > d.wind.speed ? "rafales " + g.toFixed(1) + " m/s" : "pas de rafale signalée"), "ok");
         })
         .catch(e => toast("Météo indisponible : " + e.message, "err"));
 }
 
 function applyManualWeather() {
     const s = parseFloat(document.getElementById('man-wind-s').value);
+    const g = parseFloat(document.getElementById('man-wind-g').value);
     const d = parseFloat(document.getElementById('man-wind-d').value);
     const t = parseFloat(document.getElementById('man-temp').value);
     const h = parseFloat(document.getElementById('man-hum').value);
     const p = parseFloat(document.getElementById('man-press').value);
     pushWeather({
         s: isNaN(s) ? wData.s : s,
+        g: isNaN(g) ? wData.g || 0 : Math.max(0, g),
         d: isNaN(d) ? wData.d : ((d % 360) + 360) % 360,
         t: isNaN(t) ? wData.t : t,
         h: isNaN(h) ? (wData.h != null ? wData.h : 50) : Math.max(1, Math.min(100, h)),
@@ -1517,9 +1653,10 @@ function applySetting(key, val) {
         document.getElementById('set-' + key).value = settings[key];
         if (was !== settings[key]) refreshOwnAims();
     }
-    if ((FX[key] || key === 'gasWind') && settings[key] !== !!val) {
+    if ((FX[key] || key === 'gasWind' || key === 'gusts') && settings[key] !== !!val) {
         settings[key] = !!val;
         document.getElementById('set-' + key).checked = !!val;
+        if (key === 'gusts') updateWindUI();
         if (FX[key]) {
             updateLists(); refreshOwnAims();
             if (myIdentity && myIdentity.role !== 'admin') toast('Obus « ' + FX[key].name + ' » ' + (val ? 'disponible' : 'retiré'), "warn");

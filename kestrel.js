@@ -2,7 +2,7 @@
    B.S.M. — Matériel · Kestrel 5700 Elite (réplique jouable)
    Boutons et menus d'après le manuel du 5700. Les mesures viennent
    de la météo de la partie, la solution de tir de calc.js.
-   Utilise les globales d'app.js : wData, mortars, shells, teams, map.
+   Utilise les globales d'app.js : wData, windNow, mortars, shells, teams, map.
    ════════════════════════════════════════════════════════════ */
 
 const Kestrel = (function () {
@@ -136,16 +136,16 @@ const Kestrel = (function () {
     const fmt = (id, v) => conv(id, v).toFixed(DECIMALS[unitOf(id)]);
     const enabled = () => MEAS.filter(m => !cfg.off[m.id]);
 
-    /* Capteurs : exactement la météo renseignée dans la partie. Quand elle change, les saisies
+    /* Capteurs : exactement la météo renseignée dans la partie, rafale en cours comprise. Quand elle change, les saisies
        vent du calculateur la suivent ; une saisie manuelle tient jusqu'au changement suivant. */
     function sense() {
         live = {
-            ws: +wData.s, wd: +wData.d, t: +wData.t,
+            ws: windNow(), wd: +wData.d, t: +wData.t,
             rh: wData.h != null ? +wData.h : 50, p: wData.p != null ? +wData.p : 1013.25
         };
         if (sensor.raw != null) live.hd = heading();
-        const stamp = live.ws + '|' + live.wd;
-        if (stamp !== windStamp) { windStamp = stamp; wind = { wd: live.wd, ws1: live.ws, ws2: live.ws }; }
+        const stamp = wData.s + '|' + wData.d;   // le vent moyen : une rafale n'efface pas une saisie
+        if (stamp !== windStamp) { windStamp = stamp; wind = { wd: live.wd, ws1: +wData.s, ws2: +wData.s }; }
         /* 0,15 tour/s par m/s ; au-delà de 3,5 tours/s l'hélice semblerait tourner à l'envers à 60 images/s */
         const turns = Math.min(3.5, live.ws * 0.15);
         if (spin && spin.playbackRate !== turns) spin.playbackRate = turns;

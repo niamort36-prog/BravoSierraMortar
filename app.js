@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════
-   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v46)
+   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v46 + deltaAlt)
    ════════════════════════════════════════════════════════════ */
 
 /* ─────────── État global ─────────── */
@@ -482,11 +482,17 @@ function applyVisibility() {
 }
 
 /* ═══════════ VISÉE EN TEMPS RÉEL (vue organisateur) ═══════════ */
-/* Quand une équipe règle son tir (azimut, hausse, arme, position),
+/* Quand une équipe règle son tir (azimut, hausse, arme, position, dénivelé),
    le point visé est calculé côté tireur et synchronisé : les
    organisateurs (admin + observateurs) le voient en permanence,
    avec la zone de dispersion attendue. Les équipes, elles, ne le
    voient pas — viser reste leur travail. */
+
+function getDeltaAlt(t) {
+    const el = document.getElementById(t + '-dalt');
+    const v = el ? parseFloat(el.value) : 0;
+    return isNaN(v) ? 0 : v;   // Positif = cible plus haute, Négatif = cible plus basse
+}
 
 function computeAim(t) {
     const pos = teams[t].pos;
@@ -500,7 +506,10 @@ function computeAim(t) {
     if (!(v0 > 0) || isNaN(az) || isNaN(el) || el <= 0 || el >= 90) return null;
 
     const weatherOn = document.getElementById('enable-weather').checked;
-    const { dist, time, drift } = flight(v0, el, parseFloat(s.w), wData.s, wData.t, weatherOn);
+    const dAlt = getDeltaAlt(t);
+    const { dist, time, drift } = flight(v0, el, parseFloat(s.w), wData.s, wData.t, weatherOn, dAlt);
+    if (time <= 0) return null;   // Altitude de la cible inatteignable avec cette hausse
+
     let imp = getDest(pos, ((az % 360) + 360) % 360, dist);
     if (drift > 0) imp = getDest(imp, (wData.d + 180) % 360, drift);
     const dispOn = document.getElementById('enable-dispersion').checked;
@@ -508,7 +517,7 @@ function computeAim(t) {
     return {
         lat: imp.lat, lng: imp.lng,
         dist: Math.round(dist), time: Math.round(time * 10) / 10,
-        ring: Math.round(ring), az: az, el: el,
+        ring: Math.round(ring), az: az, el: el, dAlt: dAlt,
         by: myIdentity ? myIdentity.name : '', updatedAt: Date.now()
     };
 }
@@ -555,7 +564,7 @@ function renderAimZones() {
 
 /* Toute modification des paramètres de tir met à jour la visée */
 ['blue', 'red'].forEach(t => {
-    ['-az', '-el'].forEach(sfx => {
+    ['-az', '-el', '-dalt'].forEach(sfx => {
         const el = document.getElementById(t + sfx);
         if (el) el.addEventListener('input', () => queueAim(t));
     });
@@ -618,9 +627,14 @@ function fire(t) {
         return toast("Paramètres invalides (hausse entre 1 et 89°)", "err");
     }
 
-    // Balistique du jeu (calc.js) : température, temps de vol, dérive due au vent
+    // Balistique du jeu (calc.js) : température, temps de vol, dérive due au vent, dénivelé
     const weatherOn = document.getElementById('enable-weather').checked;
-    const { dist, time, hMax, drift } = flight(v0, el, parseFloat(s.w), wData.s, wData.t, weatherOn);
+    const dAlt = getDeltaAlt(t);
+    const { dist, time, hMax, drift } = flight(v0, el, parseFloat(s.w), wData.s, wData.t, weatherOn, dAlt);
+
+    if (time <= 0) {
+        return toast("Impossible d'atteindre cette altitude avec cette hausse", "err");
+    }
 
     // Dispersion balistique
     let dd = 0, da = 0;
@@ -641,7 +655,7 @@ function fire(t) {
         start: { lat: teams[t].pos.lat, lng: teams[t].pos.lng },
         end: { lat: imp.lat, lng: imp.lng },
         tnt: parseFloat(s.tnt) || 1.0,
-        az: az, el: el,
+        az: az, el: el, dAlt: dAlt,
         time: Math.round(time * 10) / 10,
         hMax: Math.round(hMax),
         dist: Math.round(fd),
@@ -650,7 +664,7 @@ function fire(t) {
     };
 
     teams[t].lastShot = {
-        dist: fd, hMax: hMax, time: time, drift: drift,
+        dist: fd, hMax: hMax, time: time, drift: drift, dAlt: dAlt,
         windDirRel: (wData.d - az + 360) % 360,
         az: az, el: el, mortar: m.name, shell: s.name
     };
@@ -1230,15 +1244,15 @@ function genTable(t) {
     const m = mortars[+document.getElementById(t + '-mortar').value];
     if (!m) return toast("Sélectionnez un mortier", "warn");
     const v0 = parseFloat(m.v0);
+    const dAlt = getDeltaAlt(t);
     const b = document.getElementById('rt-body');
     b.innerHTML = "";
     for (let a = 85; a >= 45; a--) {
-        const r = a * Math.PI / 180;
-        const dst = (v0 * v0 * Math.sin(2 * r)) / BSM_G;
-        const tm = (2 * v0 * Math.sin(r)) / BSM_G;
-        b.innerHTML += '<tr><td>' + a + '°</td><td>' + Math.round(dst) + ' m</td><td>' + tm.toFixed(1) + ' s</td></tr>';
+        const f = flight(v0, a, 3, 0, 15, false, dAlt);
+        if (f.time <= 0) continue;
+        b.innerHTML += '<tr><td>' + a + '°</td><td>' + Math.round(f.dist) + ' m</td><td>' + f.time.toFixed(1) + ' s</td></tr>';
     }
-    document.getElementById('rt-title').innerText = "Table de tir — " + m.name;
+    document.getElementById('rt-title').innerText = "Table de tir — " + m.name + (dAlt ? " (Δalt " + (dAlt > 0 ? "+" : "") + dAlt + " m)" : "");
     openPanel('range-table-modal');
 }
 

@@ -54,7 +54,6 @@ const Kestrel = (function () {
         'Target': 'Cible', 'Tgt': 'Cible', 'Tgt...': 'Cible...', 'Wind': 'Vent', 'Gun': 'Pièce', 'Environment': 'Environnement',
         'Manage Guns': 'Gérer pièces', 'Range': 'Portée', 'Elv': 'Hausse', 'Wnd1': 'Dérive 1', 'Wnd2': 'Dérive 2', 'Lead': 'Avance',
         'TOF': 'Temps de vol', 'Tgt Range': 'Portée', 'Wind Dir': 'Dir. vent', 'Start': 'Démarrer', 'Go': 'OK',
-        'dAlt': 'Dénivelé',
         'exit': 'sortir', 'select': 'choisir', 'adjust': 'régler', 'settings': 'réglages', 'start': 'démarrer', 'clear': 'effacer',
         'data': 'données', 'Avg': 'Moy', 'Out of range': 'Hors portée', 'Data stored': 'Relevé stocké',
         'Wind capture ON': 'Capture vent ON', 'Wind capture OFF': 'Capture vent OFF', 'Log cleared': 'Journal effacé',
@@ -79,7 +78,7 @@ const Kestrel = (function () {
         hour12: false, clockOffset: 0, battery: 'Lithium',
         system: 'Metric', units: {}, off: {},
         eunit: '°', wunit: '°',
-        targets: [0, 1, 2, 3, 4].map(() => ({ tr: 500, dof: 0, alt: 0, ts: 0, td: 'R' })), tgt: 0,
+        targets: [0, 1, 2, 3, 4].map(() => ({ tr: 500, dof: 0, ts: 0, td: 'R' })), tgt: 0,
         refAlt: 0, refBaro: 1013.25,
         guns: [], gun: 0, shell: 0, log: []
     };
@@ -124,7 +123,7 @@ const Kestrel = (function () {
         return (teams.blue.pos || !teams.red.pos) ? 'blue' : 'red';
     };
 
-    const kindOf = id => id === 'range' ? 'dist' : id === 'dalt' ? 'alt' : MEAS.find(m => m.id === id).kind;
+    const kindOf = id => id === 'range' ? 'dist' : MEAS.find(m => m.id === id).kind;
     const unitOf = id => cfg.units[id] || (cfg.system === 'Imperial' ? IMPERIAL : METRIC)[kindOf(id)];
     const conv = (id, v) => UNITS[kindOf(id)][unitOf(id)](v);
     const fmt = (id, v) => conv(id, v).toFixed(DECIMALS[unitOf(id)]);
@@ -150,7 +149,7 @@ const Kestrel = (function () {
 
     function solve(ws, range) {
         const t = target();
-        return solveShot(gun().v0, bulletWeight(), range || t.tr, t.dof, ws, wind.wd, envNow().t, weatherOn(), t.alt || 0);
+        return solveShot(gun().v0, bulletWeight(), range || t.tr, t.dof, ws, wind.wd, envNow().t, weatherOn());
     }
     const angle = (deg, unit, dec) => (unit === 'mil' ? deg * Math.PI * 1000 / 180 : deg).toFixed(dec);
     const elevation = s => angle(s.el, cfg.eunit, cfg.eunit === 'mil' ? 1 : 2) + (cfg.eunit === 'mil' ? '' : '°');
@@ -248,14 +247,6 @@ const Kestrel = (function () {
         l: 'DoF', v: pad3(target().dof) + '°',
         adj: (d, m) => { const t = target(); t.dof = ((Math.round(t.dof) + d * (m || 1)) % 360 + 360) % 360; }
     });
-    const dAltItem = () => ({
-        l: 'dAlt',
-        v: ((target().alt || 0) >= 0 ? '+' : '') + fmt('dalt', target().alt || 0) + unitOf('dalt'),
-        adj: (d, m) => {
-            const t = target();
-            t.alt = clamp(Math.round(t.alt || 0) + d * (m || 1), -2000, 2000);
-        }
-    });
     function windItem(name) {
         const key = name.toLowerCase();
         return {
@@ -278,7 +269,7 @@ const Kestrel = (function () {
             return [
                 { l: 'Tgt', sub: true, v: pad3(t.dof) + '° ' + fmt('range', t.tr) + unitOf('range'), adj: (d, m) => trItem().adj(d, m), sel: () => push('target') },
                 { l: 'Wind', sub: true, mark: capture, v: clock(wind.wd, t.dof) + ' ' + fmt('wind', wind.ws1) + unitOf('wind'),
-                    adj: capture ? null : (d, m) => adjWind('ws1', d, m), sel: () => push('target', { cur: 8 }) },
+                    adj: capture ? null : (d, m) => adjWind('ws1', d, m), sel: () => push('target', { cur: 7 }) },
                 sub('Gun', 'gun', gun().name),
                 sub('Environment', 'env', env.lock ? 'Lock' : 'Live'),
                 sub('Ballistics', 'card'),
@@ -288,7 +279,6 @@ const Kestrel = (function () {
         homeE: () => [
             Object.assign(trItem(), { l: 'Tgt Range', help: 'Set target range' }),
             Object.assign(dofItem(), { sub: true, sel: () => push('dofsub'), help: 'Set direction of fire' }),
-            Object.assign(dAltItem(), { help: 'Target elevation diff' }),
             Object.assign(windItem('WD'), { l: 'Wind Dir', help: 'Wind from (clock)' }),
             Object.assign(windItem('WS1'), { l: 'Wind Spd', help: 'Average wind speed', mark: capture }),
             Object.assign(sub('Gun', 'gun', gun().name), { help: 'Choose your mortar' })
@@ -375,17 +365,12 @@ const Kestrel = (function () {
         },
         target: () => {
             const t = target();
-            const dAlt = t.alt || 0;
-            const trVal = t.tr || 1;
-            const iRad = Math.atan2(dAlt, trVal);
-            const iDeg = iRad * 180 / Math.PI;
             return [
                 { l: 'Target', v: 'ABCDE'[cfg.tgt], adj: d => { cfg.tgt = (cfg.tgt + d + 5) % 5; } },
                 trItem(),
                 Object.assign(dofItem(), { sub: true, sel: () => push('dofsub') }),
-                dAltItem(),
-                lock('Ideg', iDeg.toFixed(1) + '°'),
-                lock('Icos', Math.cos(iRad).toFixed(2)),
+                lock('Ideg', '0°'),
+                lock('Icos', '1.00'),
                 num('TS', t, 'ts', 0, 40, 0.5, fmt('wind', t.ts) + ' ' + unitOf('wind')),
                 choice('TD', t, 'td', ['R', 'L']),
                 windItem('WD'), windItem('WS1'), windItem('WS2')

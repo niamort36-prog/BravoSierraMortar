@@ -15,6 +15,10 @@
     --bg: #0a0f0f;
     --bg-raised: #131a1a;
     --bg-panel: rgba(10, 15, 15, .92);
+    /* Boutons posés sur la carte : la transparence de BSE MapLink (fond à 50 %, contour noir pour rester lisible) */
+    --bg-map: rgba(10, 15, 15, .5);
+    --line-map: rgba(216, 216, 216, .38);
+    --halo: 0 0 2px #000, 0 0 3px #000, 0 0 5px #000, 0 1px 3px #000;
     --line: #2a3333;
     --text: #d8d8d8;
     --text-dim: #9a9f9f;
@@ -190,11 +194,11 @@ body.cease::after { content: ''; position: fixed; inset: 0; z-index: 2200; borde
     direction: ltr; pointer-events: auto; position: relative;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
     width: var(--col); height: var(--col); padding: 0;
-    background: var(--bg-panel); color: var(--text); border: 2px solid var(--line); border-radius: var(--radius); cursor: pointer;
+    background: var(--bg-map); color: #fff; text-shadow: var(--halo); border: 2px solid var(--line-map); border-radius: var(--radius); cursor: pointer;
 }
 .icon-btn:hover, .icon-btn:focus-visible { border-color: var(--gold-dim); outline: none; }
 .icon-btn.active { border-color: var(--gold); color: var(--gold); }
-.icon-btn .ui-icon { width: 24px; height: 24px; }
+.icon-btn .ui-icon { width: 24px; height: 24px; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000); }
 .ib-lbl { font: 700 .68rem var(--font-nav); text-transform: uppercase; letter-spacing: .3px; }
 
 /* ═══════════════════════ FENÊTRES ═══════════════════════ */
@@ -446,14 +450,14 @@ select.input-red, input.input-red { color: var(--red); }
 /* ── Leaflet en sombre ──────────────────────────────────── */
 
 .leaflet-container { background: var(--bg); font-family: var(--font); }
-.leaflet-control-layers, .leaflet-bar a { background: var(--bg-panel) !important; color: var(--text) !important; }
-.leaflet-control-layers, .leaflet-bar { border: 2px solid var(--line) !important; border-radius: var(--radius) !important; box-shadow: none !important; }
-.leaflet-bar a { border-bottom: 1px solid var(--line) !important; }
+.leaflet-control-layers, .leaflet-bar a { background: var(--bg-map) !important; color: #fff !important; text-shadow: var(--halo); }
+.leaflet-control-layers, .leaflet-bar { border: 2px solid var(--line-map) !important; border-radius: var(--radius) !important; box-shadow: none !important; }
+.leaflet-bar a { border-bottom: 1px solid var(--line-map) !important; }
 .leaflet-control-layers-expanded { padding: 8px 12px; }
 .leaflet-control-layers label { margin: 2px 0; color: var(--text); }
 .leaflet-control-layers label span { display: flex; align-items: center; gap: 6px; }
 .leaflet-control-layers input { width: auto; min-height: 0; accent-color: var(--gold); }
-.leaflet-control-layers-toggle { filter: invert(1) brightness(.85); }
+.leaflet-control-layers-toggle { filter: invert(1) brightness(.85) drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000); }
 .leaflet-control-attribution { background: var(--bg-panel) !important; color: var(--text-dim) !important; font-size: 9px; }
 .leaflet-control-attribution a { color: var(--text-dim) !important; }
 .leaflet-tooltip { background: var(--bg-panel); border: 1px solid var(--line); color: var(--text); font: 500 11px var(--font-data); border-radius: var(--radius); }

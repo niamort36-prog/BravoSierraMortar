@@ -421,6 +421,13 @@ select.input-red, input.input-red { color: var(--red); }
 @keyframes smoke-pulse { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
 @keyframes smoke-a { 0%, 50% { background-position-x: 40%; } 25% { background-position-x: 80%; } 75%, 100% { background-position-x: 0; } }
 @keyframes smoke-b { 0%, 75%, 100% { background-position-x: 20%; } 25%, 50% { background-position-x: 60%; } }
+/* Nuage toxique : la même fumée, teintée en vert */
+.smoke.toxic { filter: sepia(1) saturate(2) hue-rotate(38deg) brightness(.85); }
+.pulse-zone { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, rgba(56, 189, 248, .35), rgba(56, 189, 248, .05) 70%); }
+.pulse-zone i { position: absolute; inset: 0; border: 3px solid #38bdf8; border-radius: 50%; box-shadow: 0 0 12px #38bdf8, inset 0 0 12px #38bdf8; opacity: 0; animation: pulse-zone 3.6s linear infinite; }
+.pulse-zone i + i { animation-delay: 1.2s; }
+.pulse-zone i + i + i { animation-delay: 2.4s; }
+@keyframes pulse-zone { from { transform: scale(.02); opacity: 1; } to { transform: scale(1); opacity: 0; } }
 .boom { pointer-events: none; background: url(explosion.webp) 0 0 / 600% 500% no-repeat; animation: boomX .6s steps(6) 5, boomY 3s steps(5) forwards; }
 @keyframes boomX { to { background-position-x: 120%; } }
 @keyframes boomY { to { background-position-y: 125%; } }

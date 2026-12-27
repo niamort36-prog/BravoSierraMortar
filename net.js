@@ -71,7 +71,7 @@ try {
             if (!db || !currentSeed) return;
             push(ref(db, `${currentSeed}/shots`), shot);
             update(ref(db, `${currentSeed}/fired/${shot.role}`), { n: increment(1), at: serverTimestamp() });
-            const msg = `${shot.by} · Az:${shot.az}° El:${shot.el}° → [${shot.end.lat.toFixed(4)}, ${shot.end.lng.toFixed(4)}] · ${shot.dist}m · TdV:${shot.time}s`;
+            const msg = `${shot.by} · Az:${shot.az}° El:${shot.el}° → [${shot.end.lat.toFixed(4)}, ${shot.end.lng.toFixed(4)}] · ${shot.dist}m · TdV:${shot.time}s${FX[shot.fx] ? ' · Obus ' + FX[shot.fx].name : ''}`;
             push(ref(db, `${currentSeed}/logs`), { team: shot.role, action: "TIR → IMPACT", details: msg, lat: shot.end.lat, lng: shot.end.lng, timestamp: Date.now() });
         },
 
@@ -223,6 +223,6 @@ function startNetwork(seed) {
         if (s.counterBattery !== undefined) applySetting('counterBattery', s.counterBattery);
         if (s.decalMax !== undefined) applySetting('decalMax', s.decalMax);
         if (s.decalTtl !== undefined) applySetting('decalTtl', s.decalTtl);
-        ['smokeMin', 'ammo', 'reload', 'cease'].forEach(k => { if (s[k] !== undefined) applySetting(k, s[k]); });
+        ['smokeMin', 'ammo', 'reload', 'cease', 'emp', 'gas', 'gasWind', ...Object.keys(FX_LIMITS)].forEach(k => { if (s[k] !== undefined) applySetting(k, s[k]); });
     });
 }

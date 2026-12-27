@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════
-   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v51)
+   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v52)
    ════════════════════════════════════════════════════════════ */
 
 /* ─────────── État global ─────────── */
@@ -8,10 +8,15 @@ var mortars = [{ name: "81mm LLR", v0: 250, cal: 81 }, { name: "120mm RT", v0: 3
     { name: "60mm Commando", v0: 150, cal: 60 }, { name: "50mm Léger", v0: 80, cal: 50 }];
 var shells  = [{ name: "HE", w: 4.2, disp: 1.0, tnt: 1.0, cals: [81, 120] }, { name: "SMK", w: 3.8, disp: 1.5, tnt: 0.5, smoke: true, cals: [81, 120] },
     { name: "HE 60", w: 2.4, disp: 0.9, tnt: 0.6, cals: [60] }, { name: "SMK 60", w: 2.2, disp: 1.3, tnt: 0.3, smoke: true, cals: [60] },
-    { name: "HE 50", w: 2.0, disp: 0.8, tnt: 0.4, cals: [50] }, { name: "SMK 50", w: 1.8, disp: 1.2, tnt: 0.2, smoke: true, cals: [50] }];
+    { name: "HE 50", w: 2.0, disp: 0.8, tnt: 0.4, cals: [50] }, { name: "SMK 50", w: 1.8, disp: 1.2, tnt: 0.2, smoke: true, cals: [50] },
+    { name: "IEM", w: 4.0, disp: 1.0, tnt: 1.0, fx: 'emp' }, { name: "Toxique", w: 3.8, disp: 1.2, tnt: 1.0, fx: 'gas' }];
+/* Obus spéciaux, proposés si l'admin les active. Ils laissent une zone ; MapLink l'applique aux joueurs. Mêmes couleurs que lui. */
+const FX = { emp: { name: 'IEM', color: '#38bdf8' }, gas: { name: 'Toxique', color: '#4ade80' } };
+const FX_LIMITS = { empRadius: [10, 1000], empMin: [1, 60], gasRadius: [10, 500], gasMin: [1, 60], gasDelay: [0, 600] };   // m, min, m, min, s
 const ARSENAL = { mortars: mortars, shells: shells };   // fournis d'origine, non supprimables
 var wData   = { s: 5, d: 45, t: 15, h: 50, p: 1013 };   // vent m/s, origine °, °C, humidité %, hPa
-var settings = { revealEnemy: false, counterBattery: false, decalMax: 30, decalTtl: 0, smokeMin: 3, cease: false, ammo: 0, reload: 0 };
+var settings = { revealEnemy: false, counterBattery: false, decalMax: 30, decalTtl: 0, smokeMin: 3, cease: false, ammo: 0, reload: 0,
+    emp: false, empRadius: 100, empMin: 5, gas: false, gasRadius: 40, gasMin: 3, gasDelay: 30, gasWind: true };
 var fired = { blue: { n: 0, at: 0 }, red: { n: 0, at: 0 } };   // obus tirés et heure (serveur) du dernier
 var clockOffset = 0;                                           // horloge du serveur − horloge de l'appareil, en ms
 var teams = { blue: { pos: null, marker: null, lastShot: null }, red: { pos: null, marker: null, lastShot: null } };
@@ -179,7 +184,7 @@ function notifyShot(shot) {
     const lat = shot.end.lat, lng = shot.end.lng;
     const link = gpsUrl(lat, lng);   // une notification ne sait pas ouvrir geo:
     const mapsUrl = link.startsWith('geo:') ? 'https://maps.google.com/?q=' + lat.toFixed(6) + ',' + lng.toFixed(6) : link;
-    const title = 'TIR ' + TEAM_LABEL[shot.role] + ' — impact dans ' + Math.round(shot.time || 0) + ' s';
+    const title = 'TIR ' + TEAM_LABEL[shot.role] + (FX[shot.fx] ? ' (' + FX[shot.fx].name + ')' : '') + ' — impact dans ' + Math.round(shot.time || 0) + ' s';
     const body = 'Impact : ' + lat.toFixed(5) + ', ' + lng.toFixed(5) + '\nToucher pour ouvrir dans le GPS';
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
@@ -772,6 +777,7 @@ function fire(t) {
         by: myIdentity ? myIdentity.name : '?'
     };
     if (s.smoke) { shot.smoke = true; shot.wind = { s: +wData.s || 0, d: +wData.d || 0 }; }   // vent du tir : même fumée chez tous
+    if (s.fx) Object.assign(shot, fxZone(s.fx, shot.end));
 
     teams[t].lastShot = {
         dist: fd, hMax: hMax, time: time, drift: drift,
@@ -799,6 +805,22 @@ function fire(t) {
     if (isMobile()) closeAllPanels();
     toast("FEU " + TEAM_LABEL[t] + " — impact dans " + time.toFixed(1) + " s", "ok");
 }
+
+/* Zone laissée par un obus spécial, écrite dans le tir : tous les téléphones et MapLink ont la même.
+   Nuage poussé par le vent : la zone va à `radius` de la ligne impact–`tail`, comme la traînée dessinée (`size` = rayon du nuage). */
+function fxZone(fx, end) {
+    if (fx === 'emp') return { fx: fx, radius: settings.empRadius, dur: settings.empMin * 60 };
+    const r = settings.gasRadius, z = { fx: fx, radius: r, size: r, dur: settings.gasMin * 60, delay: settings.gasDelay };
+    if (settings.gasWind && wData.s >= 1) {
+        z.wind = { s: +wData.s, d: +wData.d || 0 };
+        z.tail = getDest(end, (z.wind.d + 180) % 360, 2 * r);
+        z.radius = 0.6 * r;
+    }
+    return z;
+}
+
+/* Secondes avant la fin de la zone d'un obus spécial */
+function fxLeft(s) { return ((s.firedAt || 0) - Date.now()) / 1000 + (s.time || 0) + (s.dur || 0); }
 
 function getDest(pt, az, d) {
     const R = 6371e3, b = az * Math.PI / 180, l1 = pt.lat * Math.PI / 180, n1 = pt.lng * Math.PI / 180;
@@ -855,12 +877,19 @@ function renderShot(key) {
     }
 }
 
-/* Tir terminé : trajectoire (si visible) + cratère ou fumée + zone d'impact */
+/* Tir terminé : trajectoire (si visible) + cratère, fumée ou zone spéciale + contour */
 function drawStaticShot(key, s) {
     const c = teamColor(s.role);
     const layers = [];
     if (canSeeTeam(s.role)) {
         layers.push(L.polyline([s.start, s.end], { color: c, dashArray: '8,10', weight: 3, opacity: 0.75, pane: 'superPane' }).addTo(map));
+    }
+    if (FX[s.fx]) {
+        const left = fxLeft(s);
+        if (left > 0) layers.push(s.fx === 'emp' ? makePulse(s) : makeSmoke(s), fxOutline(s));
+        // À la fin de la zone, il ne reste que la trajectoire
+        shotRender[key] = { layers: layers.filter(Boolean), done: true, timeout: left > 0 ? setTimeout(() => { disposeShot(key); drawStaticShot(key, s); }, left * 1000 + 50) : null };
+        return;
     }
     const ground = s.smoke ? makeSmoke(s) : makeDecal(s);
     if (ground) layers.push(ground);
@@ -872,11 +901,27 @@ function drawStaticShot(key, s) {
     shotRender[key] = { layers: layers, done: true };
 }
 
-/* Rayon d'effet en mètres. shortcut: MapLink calcule le sien (20 m par unité de TNT) et ignore le fumigène */
-function effectRadius(s) { return (parseFloat(s.tnt) || 1) * (s.smoke ? 80 : 20); }
+function fxOutline(s) {
+    const style = { color: FX[s.fx].color, weight: 2, dashArray: '6,6', fillOpacity: 0.1, interactive: false, pane: 'superPane' };
+    if (!s.tail) return L.circle(s.end, Object.assign({ radius: s.radius }, style)).addTo(map);
+    const down = (s.wind.d + 180) % 360, ring = [];
+    for (let a = -90; a <= 90; a += 15) ring.push(getDest(s.tail, down + a, s.radius));
+    for (let a = 90; a <= 270; a += 15) ring.push(getDest(s.end, down + a, s.radius));
+    return L.polygon(ring, style).addTo(map);
+}
+
+/* IEM : ondes bleues qui s'étendent jusqu'au bord de la zone */
+function makePulse(s) {
+    const el = document.createElement('div');
+    el.innerHTML = '<div class="pulse-zone"><i></i><i></i><i></i></div>';
+    return L.svgOverlay(el, squareBounds(s.end, s.radius), { pane: 'superPane' }).addTo(map);
+}
+
+/* Rayon d'effet en mètres. shortcut: MapLink calcule le sien pour un explosif (20 m par unité de TNT) */
+function effectRadius(s) { return s.fx ? settings[s.fx + 'Radius'] : (parseFloat(s.tnt) || 1) * (s.smoke ? 80 : 20); }
 
 /* Vent qui couche la fumée de ce tir, à partir de 1 m/s ; sinon null */
-function smokeWind(s) { return s.smoke && s.wind && s.wind.s >= 1 ? s.wind : null; }
+function smokeWind(s) { return (s.smoke || s.fx) && s.wind && s.wind.s >= 1 ? s.wind : null; }
 
 function squareBounds(pt, r) {
     const dLat = r / 111320, dLng = dLat / Math.cos(pt.lat * Math.PI / 180);
@@ -894,12 +939,12 @@ const SMOKE = [
 /* Les délais négatifs calent l'animation sur l'heure de l'impact, pour qui arrive en cours de route.
    null = déjà dissipée. */
 function makeSmoke(s) {
-    const age = Math.max(0, (Date.now() - (s.firedAt || 0)) / 1000 - (s.time || 0)), life = settings.smokeMin * 60;
+    const age = Math.max(0, (Date.now() - (s.firedAt || 0)) / 1000 - (s.time || 0)), life = s.fx ? s.dur : settings.smokeMin * 60;
     if (age >= life) return null;
     // Avec du vent : traînée partant de l'impact, 2,5 fois plus longue que le rayon du nuage
-    const wind = smokeWind(s), r = effectRadius(s);
+    const wind = smokeWind(s), r = s.size || effectRadius(s);
     const el = document.createElement('div');
-    el.innerHTML = '<div class="smoke' + (wind ? ' windy" style="transform:rotate(' + (+wind.d + 90) + 'deg)' : '') + '">' + SMOKE.map(([view, from, fadeIn, to, fadeOut, s0, s1]) => {
+    el.innerHTML = '<div class="smoke' + (s.fx ? ' toxic' : '') + (wind ? ' windy" style="transform:rotate(' + (+wind.d + 90) + 'deg)' : '') + '">' + SMOKE.map(([view, from, fadeIn, to, fadeOut, s0, s1]) => {
         const a = from < 0 ? life + from : from, b = to < 0 ? life + to : to;
         const style = 'animation-duration:' + [fadeIn, fadeOut, view === null ? 4 : b + fadeOut - a].map(x => x.toFixed(2) + 's').join() +
             ';animation-delay:' + [a, b, a].map(x => (x - age).toFixed(2) + 's').join() + ';--s0:' + s0 + ';--s1:' + s1;
@@ -935,7 +980,7 @@ function enforceShotLimits() {
         const s = allShots[k];
         const expired = settings.decalTtl > 0 && s.firedAt && (now - s.firedAt > settings.decalTtl * 60000);
         const overMax = settings.decalMax > 0 && idx >= settings.decalMax;
-        const shouldShow = !expired && !overMax;
+        const shouldShow = (s.fx && fxLeft(s) > 0) || (!expired && !overMax);   // une zone encore active reste toujours visible
         const isShown = !!shotRender[k];
         if (shouldShow && !isShown) drawStaticShot(k, s);
         else if (!shouldShow && isShown) disposeShot(k);
@@ -1062,7 +1107,7 @@ function animateShot(key, s, elapsed0) {
         if (tdvSpan) tdvSpan.innerText = s.time.toFixed(1) + " s";
         rec.timeout = setTimeout(() => {
             if (allShots[key]) { disposeShot(key); drawStaticShot(key, s); }
-        }, s.smoke ? 0 : 1250);
+        }, s.smoke || s.fx ? 0 : 1250);
     }
 
     function frame() {
@@ -1107,7 +1152,7 @@ function boomSize(s, zoom) {
 }
 
 function explodeAt(s) {
-    if (s.smoke) return SFX.play('explosion.mp3', 0.2 * SFX.vol.explode);   // éclatement sourd, sans flammes
+    if (s.smoke || s.fx) return SFX.play('explosion.mp3', 0.2 * SFX.vol.explode);   // éclatement sourd, sans flammes
     SFX.explode(s.tnt);
     const px = boomSize(s, map.getZoom());   // shortcut: fixée à l'impact, un zoom pendant les 3 s ne la change pas
     const icon = L.divIcon({ className: 'boom', iconSize: [px, px], iconAnchor: [px / 2, px / 2] });
@@ -1123,8 +1168,9 @@ function adminClearShots() {
 
 /* ═══════════════ LISTES & MÉTÉO ═══════════════ */
 
-/* Un obus d'origine ne va que dans les mortiers de son calibre ; les ajouts de l'admin, sans calibre, vont partout. */
-function shellFits(s, m) { return !s.cals || !m || !m.cal || s.cals.includes(m.cal); }
+/* Un obus d'origine ne va que dans les mortiers de son calibre ; les ajouts de l'admin et les obus spéciaux, sans calibre, vont partout.
+   Un obus spécial n'est proposé que si l'admin l'a activé. */
+function shellFits(s, m) { return s.fx && !settings[s.fx] ? false : !s.cals || !m || !m.cal || s.cals.includes(m.cal); }
 
 function updateLists() {
     ['blue', 'red'].forEach(function (t) {
@@ -1236,6 +1282,20 @@ function applySetting(key, val) {
         Object.keys(allShots).forEach(k => {
             if (allShots[k].smoke && shotRender[k] && shotRender[k].done) { disposeShot(k); drawStaticShot(k, allShots[k]); }
         });
+    }
+    if (FX_LIMITS[key]) {
+        const [min, max] = FX_LIMITS[key], n = parseFloat(val), was = settings[key];
+        if (!isNaN(n)) settings[key] = Math.min(max, Math.max(min, n));
+        document.getElementById('set-' + key).value = settings[key];
+        if (was !== settings[key]) refreshOwnAims();
+    }
+    if ((FX[key] || key === 'gasWind') && settings[key] !== !!val) {
+        settings[key] = !!val;
+        document.getElementById('set-' + key).checked = !!val;
+        if (FX[key]) {
+            updateLists(); refreshOwnAims();
+            if (myIdentity && myIdentity.role !== 'admin') toast('Obus « ' + FX[key].name + ' » ' + (val ? 'disponible' : 'retiré'), "warn");
+        }
     }
     if (key === 'ammo' || key === 'reload') {
         settings[key] = Math.max(0, parseInt(val) || 0);

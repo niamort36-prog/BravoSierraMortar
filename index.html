@@ -65,7 +65,7 @@
                 <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
-            <div class="lobby-footer">B.S.M. v51</div>
+            <div class="lobby-footer">B.S.M. v52</div>
         </div>
     </div>
 
@@ -267,6 +267,22 @@
             <label for="set-smoke">Durée des fumigènes (min)</label><input type="number" id="set-smoke" min="1" step="1" value="3" onchange="updateSettings('smokeMin', Math.max(1, parseFloat(this.value)||3))">
         </div>
         <div class="section">
+            <div class="section-title" data-ico="boom">Obus spéciaux</div>
+            <label class="check-row"><input type="checkbox" id="set-emp" onchange="updateSettings('emp', this.checked)"> Obus IEM : brouille les joueurs dans la zone</label>
+            <div class="btn-row">
+                <div><label for="set-empRadius">Rayon (m)</label><input type="number" id="set-empRadius" min="10" max="1000" step="10" value="100" onchange="updateSettings('empRadius', this.value)"></div>
+                <div><label for="set-empMin">Durée (min)</label><input type="number" id="set-empMin" min="1" max="60" step="1" value="5" onchange="updateSettings('empMin', this.value)"></div>
+            </div>
+            <label class="check-row"><input type="checkbox" id="set-gas" onchange="updateSettings('gas', this.checked)"> Obus toxique : élimine ceux qui restent dans le nuage</label>
+            <label class="check-row"><input type="checkbox" id="set-gasWind" checked onchange="updateSettings('gasWind', this.checked)"> Le nuage toxique suit le vent</label>
+            <div class="btn-row">
+                <div><label for="set-gasRadius">Rayon (m)</label><input type="number" id="set-gasRadius" min="10" max="500" step="5" value="40" onchange="updateSettings('gasRadius', this.value)"></div>
+                <div><label for="set-gasMin">Durée (min)</label><input type="number" id="set-gasMin" min="1" max="60" step="1" value="3" onchange="updateSettings('gasMin', this.value)"></div>
+                <div><label for="set-gasDelay">Délai (s)</label><input type="number" id="set-gasDelay" min="0" max="600" step="5" value="30" onchange="updateSettings('gasDelay', this.value)"></div>
+            </div>
+            <p class="hint">Délai : temps dans le nuage avant d'être éliminé. Les joueurs ne subissent ces effets que si la partie est reliée à BSE MapLink. Un changement vaut pour les tirs suivants.</p>
+        </div>
+        <div class="section">
             <div class="section-title" data-ico="fire">Munitions</div>
             <div class="btn-row">
                 <div><label for="set-ammo">Obus par équipe</label><input type="number" id="set-ammo" min="0" step="1" value="0" onchange="setAmmo(Math.max(0, parseInt(this.value)||0))"></div>
@@ -373,6 +389,7 @@
                     <li>Renseignez l'azimut et la hausse, puis « Feu ».</li>
                     <li>Si l'admin a limité les munitions, les obus restants et le délai de recharge s'affichent.</li>
                     <li>Un obus fumigène laisse un nuage, poussé par le vent, au lieu d'exploser.</li>
+                    <li>Obus IEM et toxique, si l'admin les a activés : ils laissent une zone bleue (brouillage) ou verte (nuage toxique, qui suit le vent). Avec BSE MapLink, elle agit sur tous les joueurs dedans, alliés compris.</li>
                 </ul>
             </details>
             <details>
@@ -450,6 +467,7 @@
                     <li><b>Météo :</b> relevée d'après une ville, ou saisie à la main.</li>
                     <li><b>Règles :</b> effets météo, dispersion, révélation des pièces, contre-batterie.</li>
                     <li><b>Impacts et fumigènes :</b> nombre affiché et durée.</li>
+                    <li><b>Obus spéciaux :</b> activer l'IEM et le toxique, régler leur zone, leur durée et le délai avant élimination.</li>
                     <li><b>Munitions :</b> obus par équipe et délai de recharge (0 = illimité).</li>
                     <li><b>Mortiers et obus :</b> vous pouvez en ajouter ; la corbeille supprime ceux ajoutés.</li>
                 </ul>

@@ -1,7 +1,7 @@
 /* B.S.M. — Service worker : cache de l'app shell pour l'installation PWA.
    Incrémenter CACHE_NAME à chaque mise à jour des fichiers de l'appli. */
 
-const CACHE_NAME = 'bsm-v52';
+const CACHE_NAME = 'bsm-v53';
 const APP_SHELL = [
     './',
     './index.html',
@@ -15,6 +15,24 @@ const APP_SHELL = [
     './papier.webp',
     './fumee.webp',
     './fumee-vent.webp',
+    './fumee-noire.webp',
+    './cible-char.webp',
+    './cible-blinde.webp',
+    './cible-canon.webp',
+    './cible-citerne.webp',
+    './cible-radar.webp',
+    './cible-bunker.webp',
+    './cible-antenne.webp',
+    './cible-baraque.webp',
+    './cible-carburant.webp',
+    './cible-sniper.webp',
+    './cible-infanterie.webp',
+    './cible-antichar.webp',
+    './cible-radio.webp',
+    './cible-tente.webp',
+    './cible-tranchee.webp',
+    './cible-mortier.webp',
+    './cible-mitrailleuse.webp',
     './depart.webp',
     './obus.webp',
     './explosion.webp',

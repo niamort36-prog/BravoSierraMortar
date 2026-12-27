@@ -65,7 +65,7 @@
                 <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
-            <div class="lobby-footer">B.S.M. v52</div>
+            <div class="lobby-footer">B.S.M. v53</div>
         </div>
     </div>
 
@@ -76,7 +76,7 @@
         <div id="hud-live" class="hud-live"><span class="live-dot"></span><span id="hud-mode">Local</span></div>
         <div><strong id="hud-name" class="hud-name"></strong> · <span id="hud-role"></span></div>
         <button class="hud-code" id="hud-code" onclick="togglePanel('players-panel')" title="Codes à partager"></button>
-        <div id="hud-wind" class="hud-wind"></div>
+        <div id="hud-wind" class="hud-wind orga-only"></div>
         <div class="cease-msg" role="alert">Cessez-le-feu</div>
         <button id="cease-btn" class="action-btn danger-btn" onclick="toggleCease()" hidden>Cessez-le-feu</button>
     </div>
@@ -163,6 +163,34 @@
             <label class="check-row"><input type="checkbox" id="enable-sound" checked onchange="toggleSound(this.checked)"> Effets sonores (départ, sifflement, impact)</label>
         </div>
         <div class="section">
+            <div class="section-title" data-ico="grid">Carte</div>
+            <label class="check-row"><input type="checkbox" id="enable-grid" checked onchange="toggleGrid(this.checked)"> Grille latitude / longitude (degrés décimaux)</label>
+        </div>
+        <div class="section orga-only">
+            <div class="section-title" data-ico="fire">Objectifs</div>
+            <label for="obj-model">Modèle</label><select id="obj-model" onchange="pickObjModel()"></select>
+            <div class="obj-form">
+                <div id="obj-preview" class="obj-thumb"></div>
+                <div>
+                    <label for="obj-rot">Orientation <span id="obj-rot-val" class="mono"></span></label>
+                    <input type="range" id="obj-rot" min="0" max="359" value="0" oninput="previewObjective()">
+                    <p class="hint">Le nord est en haut.</p>
+                </div>
+            </div>
+            <label for="obj-name">Nom (facultatif)</label><input type="text" id="obj-name" maxlength="30">
+            <div class="btn-row">
+                <div><label for="obj-need">Solidité</label><input type="number" id="obj-need" min="0.1" max="100" step="any" value="3"></div>
+                <div style="flex:2"><label for="obj-unit">Comptée en</label><select id="obj-unit"><option value="obus">Obus reçus</option><option value="tnt">Puissance (TNT)</option></select></div>
+            </div>
+            <div class="btn-row">
+                <div><label for="obj-radius">Zone (m)</label><input type="number" id="obj-radius" min="5" max="500" step="5" value="25"></div>
+                <div style="flex:2"><label for="obj-see">Visible par</label><select id="obj-see"><option value="">Tout le monde</option><option value="blue">Équipe bleue</option><option value="red">Équipe rouge</option><option value="orga">Organisateurs</option></select></div>
+            </div>
+            <button class="action-btn" data-ico="pin" onclick="addObjective()">Placer sur la carte</button>
+            <p class="hint">Comptent les obus explosifs qui tombent dans la zone (rayon). En puissance, chaque obus retire son TNT : HE 1 ; HE 60 0,6 ; HE 50 0,4.</p>
+            <div id="objectives-list"></div>
+        </div>
+        <div class="section orga-only">
             <div class="section-title" data-ico="wind">Vent &amp; météo</div>
             <div class="wind-row">
                 <div class="wind-compass">
@@ -326,8 +354,8 @@
             <div id="data-text-content" class="data-grid"></div>
             <div class="chart-title">Profil de trajectoire (altitude)</div>
             <div class="chart-wrapper"><canvas id="profileChart"></canvas></div>
-            <div class="chart-title">Vue de dessus (dérive due au vent)</div>
-            <div class="chart-wrapper"><canvas id="topChart"></canvas></div>
+            <div class="chart-title orga-only">Vue de dessus (dérive due au vent)</div>
+            <div class="chart-wrapper orga-only"><canvas id="topChart"></canvas></div>
         </div>
     </div>
 
@@ -367,10 +395,11 @@
             <details>
                 <summary>L'écran</summary>
                 <ul>
-                    <li><b>En haut à gauche :</b> connexion, votre poste, le vent et, pour les organisateurs, le cessez-le-feu.</li>
-                    <li><b>Tir :</b> la pièce de votre équipe. <b>Matériel :</b> le Kestrel. <b>Outils :</b> son, météo, overlay, rapporteur, dessin, tables.</li>
+                    <li><b>En haut à gauche :</b> connexion, votre poste et, pour les organisateurs, le vent et le cessez-le-feu.</li>
+                    <li><b>Tir :</b> la pièce de votre équipe. <b>Matériel :</b> le Kestrel. <b>Outils :</b> son, grille, overlay, rapporteur, dessin, tables.</li>
                     <li><b>Équipe :</b> les joueurs connectés et les codes. <b>Journal</b> et <b>Réglages</b> : administrateur seulement.</li>
                     <li><b>En bas :</b> choix de la carte (Satellite ou Topo) et zoom.</li>
+                    <li><b>Grille :</b> latitudes à gauche, longitudes en bas, en degrés décimaux. Elle se masque dans Outils.</li>
                 </ul>
             </details>
             <details>
@@ -393,12 +422,23 @@
                 </ul>
             </details>
             <details>
+                <summary>Objectifs (organisateurs)</summary>
+                <ul>
+                    <li>Outils, « Objectifs » : choisissez le modèle, son orientation, sa solidité, le rayon de sa zone et qui le voit, puis « Placer sur la carte ».</li>
+                    <li>Chaque modèle propose sa solidité, par exemple 1 pour un camion ou un groupe d'infanterie, 3 pour un char, 5 pour un bunker. Vous pouvez la changer.</li>
+                    <li><b>Solidité en obus :</b> le nombre d'obus explosifs à mettre dans la zone, quel que soit le calibre.</li>
+                    <li><b>Solidité en puissance :</b> chaque obus retire son TNT. Une cible à 2 demande deux HE, ou cinq HE 50.</li>
+                    <li>Un objectif détruit reste en place. Les véhicules et les grandes installations dégagent une fumée noire qui suit le vent. S'il était caché, l'équipe qui l'a détruit le découvre.</li>
+                    <li>Dans la liste : le curseur tourne l'objet, un appui sur les coordonnées les copie, la clé remet en état, la corbeille supprime.</li>
+                </ul>
+            </details>
+            <details>
                 <summary>Cessez-le-feu</summary>
                 <p>Bouton rouge en haut à gauche, pour l'admin et l'observateur. Tous les tirs sont bloqués et tout le monde est prévenu. La reprise demande une confirmation. Les obus déjà en vol terminent leur course.</p>
             </details>
             <details>
                 <summary>Kestrel : mode opératoire</summary>
-                <p>Le Kestrel affiche la météo de la partie, réglée par l'organisateur. Le bas de son écran indique ce que font les touches.</p>
+                <p>Le Kestrel affiche la météo de la partie, réglée par l'organisateur. C'est le seul endroit où une équipe peut lire le vent. Le bas de son écran indique ce que font les touches.</p>
                 <h4>Prise en main</h4>
                 <ul>
                     <li>Le bouton « Matériel » pose l'appareil sur la carte ; un second appui le retire.</li>

@@ -421,6 +421,11 @@ select.input-red, input.input-red { color: var(--red); }
 @keyframes smoke-pulse { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
 @keyframes smoke-a { 0%, 50% { background-position-x: 40%; } 25% { background-position-x: 80%; } 75%, 100% { background-position-x: 0; } }
 @keyframes smoke-b { 0%, 75%, 100% { background-position-x: 20%; } 25%, 50% { background-position-x: 60%; } }
+/* Objectif détruit : la fumée établie, noire, sans fin (fumee-noire.webp = sa seule rangée) */
+.smoke.black { opacity: .92; }
+.smoke.black i { background: url(fumee-noire.webp) 0 0 / 600% 100% no-repeat; }
+.smoke.black > b { --s0: .3; --s1: 1; animation: smoke-show 3s ease both, smoke-grow 8s ease-out both; }
+.objective { position: absolute; inset: 0; background-size: 200% 100%; background-repeat: no-repeat; }
 /* Nuage toxique : la même fumée, teintée en vert */
 .smoke.toxic { filter: sepia(1) saturate(2) hue-rotate(38deg) brightness(.85); }
 .pulse-zone { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle, rgba(56, 189, 248, .35), rgba(56, 189, 248, .05) 70%); }
@@ -444,6 +449,19 @@ select.input-red, input.input-red { color: var(--red); }
 .cb-tooltip::before { display: none; }
 .cb-tooltip.cb-blue { color: var(--blue) !important; border-color: var(--blue) !important; }
 .cb-tooltip.cb-red { color: var(--red) !important; border-color: var(--red) !important; }
+
+.obj-thumb { position: relative; flex: none; width: 48px; height: 48px; overflow: hidden; }
+.obj-form { display: flex; gap: 12px; align-items: center; }
+.obj-form .obj-thumb { width: 96px; height: 96px; }
+.obj-form > div + div { flex: 1; min-width: 0; }
+.obj-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.obj-row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.obj-row em { font-style: normal; font-size: .9rem; color: var(--text-dim); }
+.obj-row em.done { color: var(--ok); }
+
+.grid-lbl span { display: block; padding: 0 4px; background: rgba(10, 15, 15, .7); color: var(--yellow); font: 500 11px/16px var(--font-data); white-space: nowrap; }
+.grid-lbl.lng span { transform: translate(-50%, -100%); }
+.grid-lbl.lat span { transform: translateY(-50%); }
 
 .anchor-icon { background: var(--yellow); border: 1px solid #000; cursor: nwse-resize; border-radius: 2px; }
 .center-handle-icon { background: #888; border: 2px solid #fff; border-radius: 50%; cursor: move; opacity: .85; }
@@ -472,6 +490,7 @@ select.input-red, input.input-red { color: var(--red); }
 
 /* ═════════════ VISIBILITÉ SELON LE RÔLE ═════════════════ */
 
+body.role-blue .orga-only, body.role-red .orga-only { display: none; }
 body.role-blue .col-red { display: none; }
 body.role-blue .col-blue { border-right: none; padding-right: 0; }
 body.role-red .col-blue { display: none; }

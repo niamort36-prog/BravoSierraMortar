@@ -67,11 +67,12 @@ try {
                 });
         },
 
-        sendShot(shot) {
+        /* struck : objectifs touchés par ce tir et leur état, pour le journal */
+        sendShot(shot, struck) {
             if (!db || !currentSeed) return;
             push(ref(db, `${currentSeed}/shots`), shot);
             update(ref(db, `${currentSeed}/fired/${shot.role}`), { n: increment(1), at: serverTimestamp() });
-            const msg = `${shot.by} · Az:${shot.az}° El:${shot.el}° → [${shot.end.lat.toFixed(4)}, ${shot.end.lng.toFixed(4)}] · ${shot.dist}m · TdV:${shot.time}s${FX[shot.fx] ? ' · Obus ' + FX[shot.fx].name : ''}`;
+            const msg = `${shot.by} · Az:${shot.az}° El:${shot.el}° → [${shot.end.lat.toFixed(4)}, ${shot.end.lng.toFixed(4)}] · ${shot.dist}m · TdV:${shot.time}s${FX[shot.fx] ? ' · Obus ' + FX[shot.fx].name : ''}${struck.length ? ' · Objectif : ' + struck.join(', ') : ''}`;
             push(ref(db, `${currentSeed}/logs`), { team: shot.role, action: "TIR → IMPACT", details: msg, lat: shot.end.lat, lng: shot.end.lng, timestamp: Date.now() });
         },
 
@@ -84,6 +85,11 @@ try {
         sendAim(t, aim) {
             if (!db || !currentSeed) return;
             set(ref(db, `${currentSeed}/aim/${t}`), aim);   // null → efface la visée
+        },
+
+        setObjective(path, val) {
+            if (!db || !currentSeed) return;
+            set(ref(db, `${currentSeed}/objectives/${path}`), val);
         },
 
         addArsenal(type, obj) {
@@ -151,6 +157,9 @@ function startNetwork(seed) {
             }
         });
     });
+
+    /* Objectifs des organisateurs */
+    onValue(ref(db, `${seed}/objectives`), (snap) => applyObjectives(snap.val()));
 
     /* Tirs — ingestion incrémentale par clé (les nouveaux sont animés) */
     onValue(ref(db, `${seed}/shots`), (snap) => {

@@ -787,13 +787,16 @@ const Kestrel = (function () {
 
     const BODY = 'M108 190C108 120 124 65 155 37C176 17 205 4 243 4C286 4 317 28 327 68C332 94 331 130 331 170L331 545C331 571 315 586 290 586L150 586C124 586 108 571 108 545Z';
 
+    /* Ouvertures du boîtier (hélice, passage de la dragonne) : on voit la carte au travers */
+    const HOLES = 'M187 85a58 58 0 1 0 116 0a58 58 0 1 0 -116 0ZM161 77C152 92 134 118 134 152Q134 160 142 160L177 160Q185 160 184 152C181 130 168 112 167 88Q167 70 161 77Z';
+
     function deviceSVG() {
         const rd = Math.PI / 180;
         let blades = '';
         for (let i = 0; i < 7; i++) {
             const a = 246 + i * 360 / 7;
             const pt = (r, o) => (r * Math.cos((a + o) * rd)).toFixed(1) + ' ' + (r * Math.sin((a + o) * rd)).toFixed(1);
-            blades += '<path d="M' + pt(20, -13) + 'L' + pt(59, -13) + 'A59 59 0 0 1 ' + pt(59, 13) + 'L' + pt(20, 13) + 'Z" fill="#14130f"/>';
+            blades += '<path d="M' + pt(20, -13) + 'L' + pt(59, -13) + 'A59 59 0 0 1 ' + pt(59, 13) + 'L' + pt(20, 13) + 'Z" fill="#14130f" stroke="#e8ebe8" stroke-opacity=".6" stroke-width="1.5"/>';
         }
         const white = 'fill="#f2f2ee"';
         const arrow = d => '<path d="' + d + '" ' + white + '/>';
@@ -824,13 +827,12 @@ const Kestrel = (function () {
             + '<circle cx="401" cy="108" r="62" fill="url(#k-dome)" stroke="#4a3822" stroke-width="3"/>'
             + '<path d="M489 124l8 5v22l-9 7z" fill="#b79456"/>'
             /* boîtier */
-            + '<path d="' + BODY + '" fill="url(#k-tan)" stroke="#45351f" stroke-width="2.5"/>'
+            + '<path d="' + BODY + HOLES + '" fill="url(#k-tan)" fill-rule="evenodd" stroke="#45351f" stroke-width="2.5"/>'
             + '<rect x="307" y="118" width="33" height="50" rx="9" fill="#7a6343" stroke="#45351f" stroke-width="2"/><circle cx="322" cy="142" r="5.5" fill="#1a1610"/>'
             /* hélice */
-            + '<circle cx="245" cy="85" r="71" fill="#17160f"/><circle cx="245" cy="85" r="58" fill="#e8ebe8"/><g transform="translate(245 85)"><g class="rotor">' + blades + '</g></g>'
+            + '<circle cx="245" cy="85" r="64.5" fill="none" stroke="#17160f" stroke-width="13"/><g transform="translate(245 85)"><g class="rotor">' + blades + '</g></g>'
             + '<circle cx="245" cy="85" r="28" fill="#14130f"/><circle cx="245" cy="85" r="17" fill="#25241c" stroke="#000" stroke-width="2"/>'
-            /* passage de la dragonne */
-            + '<path d="M161 77C152 92 134 118 134 152Q134 160 142 160L177 160Q185 160 184 152C181 130 168 112 167 88Q167 70 161 77Z" fill="#eceee9" stroke="#45351f" stroke-width="2.5"/>'
+            /* dragonne */
             + '<rect x="153.5" y="117" width="8" height="24" rx="4" fill="#d6d6cf" stroke="#8d8d85"/>'
             + '<path d="M158 133c-12 4-10 18 3 14s2-16-4-9m3 9q10 8 23 9" fill="none" stroke="#1d5f8a" stroke-width="3" stroke-linecap="round"/>'
             /* façade de l'écran */

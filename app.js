@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════
-   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v47)
+   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v48)
    ════════════════════════════════════════════════════════════ */
 
 /* ─────────── État global ─────────── */
@@ -336,7 +336,7 @@ function enterGame(seed, pseudo, role, online) {
         if (!isMobile()) {
             [["fire-panel", "header-fire"], ["tools-panel", "header-tools"], ["players-panel", "header-pl"],
              ["logs-panel", "header-log"], ["settings-modal", "header-set"], ["data-modal", "header-data"],
-             ["range-table-modal", "header-rt"]].forEach(p => makeDrag(p[0], p[1]));
+             ["range-table-modal", "header-rt"], ["help-panel", "header-help"]].forEach(p => makeDrag(p[0], p[1]));
         }
     }, 350);
 

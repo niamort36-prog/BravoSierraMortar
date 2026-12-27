@@ -65,7 +65,7 @@
                 <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
-            <div class="lobby-footer">B.S.M. v47</div>
+            <div class="lobby-footer">B.S.M. v48</div>
         </div>
     </div>
 
@@ -155,6 +155,9 @@
     <div id="tools-panel" class="draggable-panel">
         <div class="panel-header" id="header-tools"><span class="ph-title">Outils</span><button class="close-btn" data-ico="close" onclick="closePanel('tools-panel')" aria-label="Fermer"></button></div>
         <div class="panel-body">
+        <div class="section">
+            <button class="action-btn" data-ico="list" onclick="togglePanel('help-panel')">Aide : mode d'emploi</button>
+        </div>
         <div class="section">
             <div class="section-title" data-ico="sound">Audio</div>
             <label class="check-row"><input type="checkbox" id="enable-sound" checked onchange="toggleSound(this.checked)"> Effets sonores (départ, sifflement, impact)</label>
@@ -329,6 +332,120 @@
                 </table>
                 <p>Tir en angle haut, sans vent, à 15 °C.</p>
             </div>
+        </div>
+    </div>
+
+    <!-- ═══════════ AIDE ═══════════ -->
+    <div id="help-panel" class="draggable-panel">
+        <div class="panel-header" id="header-help"><span class="ph-title">Aide</span><button class="close-btn" data-ico="close" onclick="closePanel('help-panel')" aria-label="Fermer"></button></div>
+        <div class="panel-body help">
+            <details open>
+                <summary>Démarrer une partie</summary>
+                <ul>
+                    <li><b>Organisateur :</b> « Créer une partie ». Vous êtes l'administrateur.</li>
+                    <li><b>Joueurs :</b> « Rejoindre une partie » avec le code reçu ou son QR code.</li>
+                    <li>Les codes bleu, rouge et orga se partagent depuis le bouton « Équipe ». Le code de session sert seulement à relier la partie dans BSE MapLink.</li>
+                    <li>Pour installer l'application sur le téléphone : menu du navigateur, puis « Ajouter à l'écran d'accueil ».</li>
+                </ul>
+            </details>
+            <details>
+                <summary>L'écran</summary>
+                <ul>
+                    <li><b>En haut à gauche :</b> connexion, votre poste, le vent et, pour les organisateurs, le cessez-le-feu.</li>
+                    <li><b>Tir :</b> la pièce de votre équipe. <b>Matériel :</b> le Kestrel. <b>Outils :</b> son, météo, overlay, rapporteur, dessin, tables.</li>
+                    <li><b>Équipe :</b> les joueurs connectés et les codes. <b>Journal</b> et <b>Réglages</b> : administrateur seulement.</li>
+                    <li><b>En bas :</b> choix de la carte (Satellite ou Topo) et zoom.</li>
+                </ul>
+            </details>
+            <details>
+                <summary>Les postes</summary>
+                <ul>
+                    <li><b>Commandant bleu ou rouge :</b> commande la pièce de son équipe. Il ne voit pas la pièce adverse, sauf si l'admin la révèle.</li>
+                    <li><b>Observateur :</b> voit les deux équipes et leurs visées, et peut ordonner le cessez-le-feu.</li>
+                    <li><b>Administrateur :</b> voit et commande tout, et règle la partie.</li>
+                </ul>
+            </details>
+            <details>
+                <summary>Le panneau de tir</summary>
+                <ul>
+                    <li>Choisissez le mortier et l'obus.</li>
+                    <li>« Placer le mortier » puis touchez la carte, ou « Ma position GPS » si vous êtes sur place, en extérieur.</li>
+                    <li>Renseignez l'azimut et la hausse, puis « Feu ».</li>
+                    <li>Si l'admin a limité les munitions, les obus restants et le délai de recharge s'affichent.</li>
+                    <li>Un obus fumigène laisse un nuage, poussé par le vent, au lieu d'exploser.</li>
+                </ul>
+            </details>
+            <details>
+                <summary>Cessez-le-feu</summary>
+                <p>Bouton rouge en haut à gauche, pour l'admin et l'observateur. Tous les tirs sont bloqués et tout le monde est prévenu. La reprise demande une confirmation. Les obus déjà en vol terminent leur course.</p>
+            </details>
+            <details>
+                <summary>Kestrel : mode opératoire</summary>
+                <p>Le Kestrel affiche la météo de la partie, réglée par l'organisateur. Le bas de son écran indique ce que font les touches.</p>
+                <h4>Prise en main</h4>
+                <ul>
+                    <li>Le bouton « Matériel » pose l'appareil sur la carte ; un second appui le retire.</li>
+                    <li>Déplacez-le en le faisant glisser par le boîtier, en dehors des touches.</li>
+                    <li>Touche marche : un appui allume, maintenez 2 secondes pour éteindre.</li>
+                </ul>
+                <h4>Les touches</h4>
+                <ul>
+                    <li><b>Engrenage :</b> ouvre les options ; dans un menu, revient en arrière.</li>
+                    <li><b>Flèches haut et bas :</b> choisissent la ligne ou la mesure.</li>
+                    <li><b>Flèches gauche et droite :</b> changent la valeur ou la page.</li>
+                    <li><b>Entrée :</b> valide ou ouvre.</li>
+                    <li><b>Ampoule :</b> éclaire l'écran. Deux appuis rapides changent de mode.</li>
+                    <li><b>Touche rouge :</b> en mode Météo, enregistre un relevé.</li>
+                </ul>
+                <h4>Mesurer le vent</h4>
+                <ol>
+                    <li>Appuyez deux fois vite sur l'ampoule pour passer en mode Météo.</li>
+                    <li>Avec haut et bas, choisissez <b>Wind Spd</b> (vitesse du vent, « Vent » en français) ou <b>Direction</b> (d'où il vient). Température, humidité, pression et altitude sont au même endroit.</li>
+                    <li>Gauche et droite changent de page : valeur actuelle, mini/moyenne/maxi, graphique.</li>
+                    <li>Sur la page mini/moyenne/maxi, Entrée démarre la mesure, puis l'arrête, puis l'efface.</li>
+                </ol>
+                <h4>Relevés</h4>
+                <ul>
+                    <li>Sur la page du graphique, Entrée ouvre l'historique ; gauche et droite parcourent les relevés.</li>
+                    <li>Options, Memory Options : enregistrement automatique, cadence et effacement.</li>
+                </ul>
+                <h4>Réglages de l'appareil</h4>
+                <ul>
+                    <li><b>Français :</b> Options, System, Lang.</li>
+                    <li><b>Unités :</b> Options, System, Units, ou Entrée sur la valeur affichée.</li>
+                    <li><b>Écran :</b> Options, Display (contraste, éclairage blanc ou rouge, arrêt automatique).</li>
+                    <li><b>Remise à zéro :</b> Options, System, Factory Restore.</li>
+                </ul>
+                <p>Une valeur soulignée ne se modifie pas. Les modes Balistique et Facile ne sont pas détaillés ici.</p>
+            </details>
+            <details>
+                <summary>Le rapporteur</summary>
+                <ul>
+                    <li>Outils, Rapporteur, « Afficher / masquer ».</li>
+                    <li>Faites-le glisser sur la carte ; les curseurs règlent sa rotation et sa taille.</li>
+                    <li>Il s'ajuste au zoom : l'échelle à lire est écrite en rouge dessus.</li>
+                    <li>Vous pouvez charger votre propre image à sa place.</li>
+                </ul>
+            </details>
+            <details>
+                <summary>Autres outils</summary>
+                <ul>
+                    <li><b>Dessin tactique :</b> « Crayon » à main levée, « Ligne » en touchant le départ puis l'arrivée. Touchez de nouveau l'outil actif pour pouvoir déplacer la carte.</li>
+                    <li><b>Fond de carte (overlay) :</b> posez l'image de votre terrain sur la carte. Les poignées la placent et la redimensionnent, le curseur règle son opacité.</li>
+                    <li><b>Tables de tir :</b> « Bleue » ou « Rouge » affiche la table, « Imprimer » la met sur papier.</li>
+                    <li><b>Audio :</b> active ou coupe les sons.</li>
+                </ul>
+            </details>
+            <details>
+                <summary>Réglages (administrateur)</summary>
+                <ul>
+                    <li><b>Météo :</b> relevée d'après une ville, ou saisie à la main.</li>
+                    <li><b>Règles :</b> effets météo, dispersion, révélation des pièces, contre-batterie.</li>
+                    <li><b>Impacts et fumigènes :</b> nombre affiché et durée.</li>
+                    <li><b>Munitions :</b> obus par équipe et délai de recharge (0 = illimité).</li>
+                    <li><b>Mortiers et obus :</b> vous pouvez en ajouter ; la corbeille supprime ceux ajoutés.</li>
+                </ul>
+            </details>
         </div>
     </div>
 

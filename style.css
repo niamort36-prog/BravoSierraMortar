@@ -73,6 +73,7 @@ button { font: inherit; }
 .btn-primary:hover { background: var(--gold-hover); }
 
 button.action-btn { width: 100%; margin-top: 8px; }
+[hidden] { display: none !important; }   /* sinon le display des boutons l'emporte */
 button.action-btn.active-tool { border-color: var(--gold); color: var(--gold); }
 button.danger-btn { border-color: var(--danger); color: var(--danger); }
 button.danger-btn:hover { border-color: var(--danger); background: rgba(255, 77, 77, .12); }
@@ -227,6 +228,19 @@ body.cease::after { content: ''; position: fixed; inset: 0; z-index: 2200; borde
 #settings-modal { top: 12px; right: 82px; width: 380px; }
 #data-modal { top: 50%; left: 50%; transform: translate(-50%, -50%); width: 620px; max-width: calc(100% - 24px); }
 #range-table-modal { top: 50%; left: 50%; transform: translate(-50%, -50%); width: 480px; max-width: calc(100% - 24px); height: min(820px, calc(100dvh - 24px)); }
+
+#help-panel { top: 50%; left: 50%; transform: translate(-50%, -50%); width: 560px; max-width: calc(100% - 24px); background: var(--bg); }
+
+/* ── Aide ───────────────────────────────────────────────── */
+
+.help details { border-bottom: 1px solid var(--line); }
+.help summary { display: flex; align-items: center; min-height: var(--touch); cursor: pointer; font: 700 1rem var(--font-nav); text-transform: uppercase; letter-spacing: .5px; }
+.help summary::before { content: '▸'; width: 18px; color: var(--gold); }
+.help details[open] summary::before { content: '▾'; }
+.help ul, .help ol { margin: 0 0 12px; padding-left: 22px; }
+.help li { margin-bottom: 4px; }
+.help p { margin: 0 0 12px; }
+.help h4 { margin: 10px 0 4px; font: 700 .9rem var(--font-nav); text-transform: uppercase; color: var(--gold); }
 
 /* ── Formulaires ────────────────────────────────────────── */
 

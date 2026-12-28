@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════
-   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v57)
+   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v58)
    ════════════════════════════════════════════════════════════ */
 
 /* ─────────── État global ─────────── */
@@ -612,11 +612,25 @@ function turnSight(which, delta) {
 function showSight() {
     const t = myIdentity && myIdentity.role;
     if (t !== 'blue' && t !== 'red') return;
-    ['az', 'el'].forEach(which => {
+    const [az, el] = ['az', 'el'].map(which => {
         const v = parseFloat(document.getElementById(t + '-' + which).value) || 0;
         document.getElementById('sight-' + which).textContent = v.toFixed(1).replace('.', ',') + '°';
         document.getElementById('wheel-' + which).style.backgroundPositionX = v / SIGHT_STEP * WHEEL_PX + 'px';
+        document.getElementById('drum-' + which).innerHTML = drumHTML(v, which === 'az');
+        return v;
     });
+    // Paysage dessiné dans la lentille : il défile avec l'azimut et descend un peu quand la hausse monte (45° = posé en bas)
+    document.getElementById('lens-land').style.backgroundPosition = -az * 6 + 'px calc(100% + ' + Math.round((el - 45) * 0.4) + 'px)';
+}
+/* Tambour gradué : la valeur réglée passe devant le repère du milieu (20° sur la hauteur) */
+function drumHTML(v, wraps) {
+    const base = Math.floor(v / 5) * 5;
+    let s = '<i style="top:' + ((v % 1) * 5 - 10).toFixed(1) + '%"></i>';
+    for (let k = -2; k <= 3; k++) {
+        const n = base + 5 * k;
+        if (wraps || (n >= 0 && n <= 90)) s += '<b style="top:' + (50 - (n - v) * 5).toFixed(1) + '%">' + (wraps ? (n + 360) % 360 : n) + '</b>';
+    }
+    return s;
 }
 document.querySelectorAll('#sight .wheel').forEach(el => {
     let x = null;

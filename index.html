@@ -66,13 +66,15 @@
                 <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
-            <div class="lobby-footer">B.S.M. v57</div>
+            <div class="lobby-footer">B.S.M. v58</div>
         </div>
     </div>
 
     <!-- ═══════════ CARTE ═══════════ -->
     <div id="map"></div>
-    <div id="blind-screen"><b>Mode réaliste</b><span>Pas de carte. Votre mortier se règle dans « Tir ».</span></div>
+    <div id="blind-screen"><i class="bs-stars"></i><i class="bs-clouds"></i><i class="bs-far"></i><i class="bs-mist"></i><i class="bs-near"></i>
+        <div class="blind-text"><b>Mode réaliste</b><span>Pas de carte. Votre mortier se règle dans « Tir ».</span></div>
+    </div>
 
     <div id="hud" class="map-hud">
         <div id="hud-live" class="hud-live"><span class="live-dot"></span><span id="hud-mode">Local</span></div>
@@ -149,7 +151,13 @@
         </div>
         <details id="sight" open>
             <summary>Organe de visée</summary>
-            <div class="sight-view"><img src="viseur.webp" alt="Organe de visée"></div>
+            <div class="sight-view">
+                <div class="sight-lens" aria-hidden="true"><i class="lens-clouds"></i><i class="lens-land" id="lens-land"></i><i class="lens-glare"></i></div>
+                <img src="viseur.webp" alt="Organe de visée">
+                <div class="drum drum-az" id="drum-az" aria-hidden="true"></div>
+                <div class="drum drum-el" id="drum-el" aria-hidden="true"></div>
+                <span class="sight-level" aria-hidden="true"></span>
+            </div>
             <div class="wheel-box">
                 <div class="wheel-head"><span>Azimut</span><output id="sight-az">--</output></div>
                 <div class="wheel-row">
@@ -508,6 +516,7 @@
                     <li>L'organisateur peut retirer la carte aux équipes. Seul le spotter qu'il désigne la garde.</li>
                     <li>Le mortier se place avec « Ma position GPS ».</li>
                     <li>Dans « Tir », l'organe de visée a deux molettes, azimut et hausse : glissez-les du doigt ou utilisez les boutons.</li>
+                    <li>Les tambours de la lunette affichent vos réglages. Le paysage dans la lentille est un dessin, pas le terrain.</li>
                 </ul>
             </details>
             <details>

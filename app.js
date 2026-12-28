@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════
-   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v58)
+   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v59)
    ════════════════════════════════════════════════════════════ */
 
 /* ─────────── État global ─────────── */
@@ -594,7 +594,7 @@ function applyBlind() {
         if (grid.previousElementSibling !== sight) grid.before(sight);
         showSight();
     }
-    if (blind) { endPick(); if (dm) toggleDraw(dm); closePanel('data-modal'); }
+    if (blind) { endPick(); closeWheel(); if (dm) toggleDraw(dm); closePanel('data-modal'); }
     if (blind !== wasBlind && gameReady) toast(blind ? "Mode réaliste : la carte est masquée" : "La carte est de nouveau visible", "warn");
     wasBlind = blind;
 }
@@ -652,7 +652,7 @@ document.querySelectorAll('#sight .wheel').forEach(el => {
 
 var map = null;
 try {
-    map = L.map('map', { zoomControl: false }).setView([46.6, 1.88], 6);
+    map = L.map('map', { zoomControl: false, tapHold: /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 }).setView([46.6, 1.88], 6);
     var lySat  = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: '&copy; Esri', maxZoom: 19 }).addTo(map);
     var lyTopo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution: '&copy; OSM &copy; OpenTopoMap', maxZoom: 17 });
     L.control.layers({ "Satellite": lySat, "Topo": lyTopo }, null, { position: 'bottomleft' }).addTo(map);
@@ -761,6 +761,50 @@ function toggleDraw(m) {
 }
 
 function clearDraw() { if (drawLayer) drawLayer.clearLayers(); tl = null; cl = null; }
+
+/* ─────────── Roue sur la carte, comme BSE MapLink ─────────── */
+/* Appui long (doigt) ou clic droit (souris) : les outils en hexagones autour du point touché. */
+var wheelAt = null, wheelSince = 0, lineMark = null;
+const WHEEL_HEX = '<svg class="wheel-hex" viewBox="0 0 66 76" aria-hidden="true"><polygon points="33,2 64,20 64,56 33,74 2,56 2,20"/></svg>';
+
+function openWheel(at, x, y) {
+    const items = [];
+    if (allowed('toolProtractor')) items.push(['protractor', 'ruler', toolMarker ? 'Retirer' : 'Rapporteur']);
+    if (allowed('toolDraw')) items.push(['line', 'line', 'Trait'], ['clear', 'trash', 'Effacer']);
+    if (!items.length || dm || isBlind()) return;
+    endPick();
+    wheelAt = at;
+    wheelSince = Date.now();
+    const R = 86, fit = (v, half, size) => Math.round(Math.max(R + half, Math.min(v, size - R - half)));   // la roue reste dans l'écran
+    const cx = fit(x, 37, window.innerWidth), cy = fit(y, 42, window.innerHeight);
+    const button = (cls, what, px, py, inner, label) => '<button class="wheel-btn' + cls + '" style="left:' + px + 'px;top:' + py +
+        'px" data-wheel="' + what + '" aria-label="' + label + '" onclick="wheelPick(this.dataset.wheel)">' + WHEEL_HEX + inner + '</button>';
+    const w = document.getElementById('map-wheel');
+    w.innerHTML = button(' wheel-close', '', cx, cy, '✕', 'Fermer') + items.map((it, i) => {
+        const a = -Math.PI / 2 + i * 2 * Math.PI / items.length;
+        return button('', it[0], Math.round(cx + R * Math.cos(a)), Math.round(cy + R * Math.sin(a)), icon(it[1]) + '<small>' + it[2] + '</small>', it[2]);
+    }).join('');
+    w.classList.add('open');
+}
+
+function closeWheel() { document.getElementById('map-wheel').classList.remove('open'); }
+
+function wheelPick(what) {
+    if (Date.now() - wheelSince < 350) return;   // le doigt qui se relève après l'appui long
+    closeWheel();
+    if (what === 'protractor') toggleProtractor(wheelAt);
+    if (what === 'line') drawLine();
+    if (what === 'clear') clearDraw();
+}
+
+/* Un trait : deux points touchés sur la carte, qui reste déplaçable entre les deux */
+function drawLine() {
+    pickPoint("Trait : touchez le premier point", a => {
+        pickPoint("Touchez le second point", b => L.polyline([a, b], { color: '#ffd24d', weight: 3 }).addTo(drawLayer));
+        lineMark = L.circleMarker(a, { radius: 4, color: '#ffd24d' }).addTo(drawLayer);
+    });
+}
+if (map) map.on('contextmenu', e => openWheel(e.latlng, e.originalEvent.clientX, e.originalEvent.clientY));
 
 /* ═══════════════ RÈGLES DE VISIBILITÉ ═══════════════ */
 /* Chaque équipe ne voit que ses propres mortiers/trajectoires.
@@ -893,6 +937,7 @@ function pickPoint(msg, then) {
 }
 function endPick() {
     if (posPick) { map.off('click', posPick); posPick = null; }
+    if (lineMark) { drawLayer.removeLayer(lineMark); lineMark = null; }
     document.getElementById('map').style.cursor = "";
 }
 
@@ -1077,7 +1122,6 @@ function fire(t) {
         updateFireUI();
     }
 
-    if (isMobile()) closeAllPanels();
     toast("FEU " + TEAM_LABEL[t] + " — impact dans " + time.toFixed(1) + " s", "ok");
 }
 
@@ -2199,9 +2243,9 @@ function toolIcon(lat) {
 function redrawTool() { if (toolMarker) toolMarker.setIcon(toolIcon(toolMarker.getLatLng().lat)); }
 if (map) map.on('zoomend', redrawTool);
 
-function toggleProtractor() {
+function toggleProtractor(at) {
     if (toolMarker) { map.removeLayer(toolMarker); toolMarker = null; return; }
-    const c = map.getCenter();
+    const c = at || map.getCenter();
     toolMarker = L.marker(c, { draggable: true, icon: toolIcon(c.lat) }).addTo(map).on('dragend', redrawTool);
 }
 

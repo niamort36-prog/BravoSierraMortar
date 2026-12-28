@@ -66,7 +66,7 @@
                 <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
-            <div class="lobby-footer">B.S.M. v58</div>
+            <div class="lobby-footer">B.S.M. v59</div>
         </div>
     </div>
 
@@ -602,7 +602,7 @@
             <details data-kit="toolProtractor">
                 <summary>Le rapporteur</summary>
                 <ul>
-                    <li>Outils, Rapporteur, « Afficher / masquer ».</li>
+                    <li>Appui long sur la carte (clic droit à la souris), puis « Rapporteur » : il se pose à cet endroit. Ou Outils, Rapporteur, « Afficher / masquer ».</li>
                     <li>Faites-le glisser sur la carte ; les curseurs règlent sa rotation et sa taille.</li>
                     <li>Il s'ajuste au zoom : l'échelle à lire est écrite en rouge dessus.</li>
                     <li>Vous pouvez charger votre propre image à sa place.</li>
@@ -612,6 +612,7 @@
                 <summary>Autres outils</summary>
                 <ul>
                     <li data-kit="toolDraw"><b>Dessin tactique :</b> « Crayon » à main levée, « Ligne » en touchant le départ puis l'arrivée. Touchez de nouveau l'outil actif pour pouvoir déplacer la carte.</li>
+                    <li data-kit="toolDraw"><b>Trait par la roue :</b> appui long sur la carte, « Trait », puis touchez deux endroits. « Effacer » retire tous les dessins.</li>
                     <li data-kit="toolOverlay"><b>Fond de carte (overlay) :</b> posez l'image de votre terrain sur la carte. Les poignées la placent et la redimensionnent, le curseur règle son opacité.</li>
                     <li data-kit="toolTables"><b>Tables de tir :</b> « Bleue » ou « Rouge » affiche la table, « Imprimer » la met sur papier.</li>
                     <li><b>Audio :</b> active ou coupe les sons.</li>
@@ -632,6 +633,7 @@
         </div>
     </div>
 
+    <div id="map-wheel" onclick="if (event.target === this) wheelPick('')" oncontextmenu="return false"></div>
     <div id="toast-zone"></div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>

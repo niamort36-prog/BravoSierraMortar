@@ -467,6 +467,7 @@ select.input-red, input.input-red { color: var(--red); }
 .grid-lbl span { display: block; padding: 0 4px; background: rgba(10, 15, 15, .7); color: var(--yellow); font: 500 11px/16px var(--font-data); white-space: nowrap; }
 .grid-lbl.lng span { transform: translate(-50%, -100%); }
 .grid-lbl.lat span { transform: translateY(-50%); }
+.grid-lbl.sq span { transform: translateX(-50%); }
 
 .anchor-icon { background: var(--yellow); border: 1px solid #000; cursor: nwse-resize; border-radius: 2px; }
 .center-handle-icon { background: #888; border: 2px solid #fff; border-radius: 50%; cursor: move; opacity: .85; }
@@ -542,6 +543,9 @@ body.sight-on .aim-grid { display: none; }
 .drum b { position: absolute; left: 20%; right: 0; transform: translateY(-50%); text-align: center; font-weight: 500; }
 .drum-el i { left: auto; right: 0; }
 .drum-el b { left: 0; right: 20%; }
+.drum.mil { font-size: 2.9cqw; }
+.drum.mil i { width: 10%; }
+.drum.mil b { left: 8%; }
 .drum::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--gold); }
 /* Bulle du niveau horizontal */
 .sight-level { position: absolute; left: 40.2%; width: 20.8%; top: 63.8%; height: 2.7%; overflow: hidden; border-radius: 45% / 50%; background: linear-gradient(#85743a, #e3d998 48%, #9d8c47); }

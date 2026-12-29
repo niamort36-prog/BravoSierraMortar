@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════
-   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v59)
+   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v60)
    ════════════════════════════════════════════════════════════ */
 
 /* ─────────── État global ─────────── */
@@ -49,7 +49,15 @@ const TEAM_ICON  = { blue: { url: 'image_7.png', size: [38, 26] }, red: { url: '
 function teamColor(t) { return t === 'blue' ? '#4da3ff' : '#ff4d4d'; }
 function isMobile() { return window.innerWidth <= 768; }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-function fmtLatLng(p) { return p ? p.lat.toFixed(5) + ", " + p.lng.toFixed(5) : "--"; }
+/* Unités de ce téléphone : azimut en degrés ou en millièmes (6400 par tour), coordonnées en degrés décimaux, MGRS ou UTM.
+   Partout ailleurs (tirs, base, partage) l'azimut reste en degrés. */
+var units = { az: 'deg', coord: 'dd' };
+const MIL = 6400 / 360;
+function isMil() { return units.az === 'mil'; }
+function azDeg(v) { return isMil() ? Math.round(v / MIL * 100) / 100 : v; }   // champ → degrés
+function azShow(deg) { return isMil() ? Math.round(deg * MIL) : Math.round(deg * 10) / 10; }   // degrés → champ
+function fmtAz(deg) { return azShow(deg) + (isMil() ? ' mil' : '°'); }
+function fmtLatLng(p) { return p ? formatCoords(p.lat, p.lng, units.coord) : "--"; }
 function isOrganizer() { return myIdentity && (myIdentity.role === 'admin' || myIdentity.role === 'obs'); }
 function allowed(kit) { return isOrganizer() || settings[kit]; }
 
@@ -191,7 +199,7 @@ function notifyShot(shot) {
     const link = gpsUrl(lat, lng);   // une notification ne sait pas ouvrir geo:
     const mapsUrl = link.startsWith('geo:') ? 'https://maps.google.com/?q=' + lat.toFixed(6) + ',' + lng.toFixed(6) : link;
     const title = 'TIR ' + TEAM_LABEL[shot.role] + (FX[shot.fx] ? ' (' + FX[shot.fx].name + ')' : '') + ' — impact dans ' + Math.round(shot.time || 0) + ' s';
-    const body = 'Impact : ' + lat.toFixed(5) + ', ' + lng.toFixed(5) + '\nToucher pour ouvrir dans le GPS';
+    const body = 'Impact : ' + fmtLatLng(shot.end) + '\nToucher pour ouvrir dans le GPS';
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     const opts = {
@@ -601,11 +609,15 @@ function applyBlind() {
 
 /* Deux molettes réglées à la main : elles écrivent dans les champs azimut et hausse de l'équipe */
 const SIGHT_STEP = 0.5, WHEEL_PX = 8;
+function sightStep(which) { return which === 'az' && isMil() ? 5 : SIGHT_STEP; }   // un cran de molette
+/* Boutons de l'azimut : fin (0,5° ou 1 millième) et gros (10° ou 100 millièmes) */
+function azButton(dir, big) { turnSight('az', dir * (isMil() ? (big ? 100 : 1) : (big ? 10 : 0.5))); }
 function turnSight(which, delta) {
     const t = myIdentity && myIdentity.role;
     if (t !== 'blue' && t !== 'red') return;
     const field = document.getElementById(t + '-' + which), v = (parseFloat(field.value) || 0) + delta;
-    field.value = Math.round((which === 'az' ? ((v % 360) + 360) % 360 : Math.min(89, Math.max(10, v))) * 10) / 10;
+    const turn = isMil() ? 6400 : 360;
+    field.value = Math.round((which === 'az' ? ((v % turn) + turn) % turn : Math.min(89, Math.max(10, v))) * 10) / 10;
     queueAim(t);
     showSight();
 }
@@ -613,22 +625,24 @@ function showSight() {
     const t = myIdentity && myIdentity.role;
     if (t !== 'blue' && t !== 'red') return;
     const [az, el] = ['az', 'el'].map(which => {
-        const v = parseFloat(document.getElementById(t + '-' + which).value) || 0;
-        document.getElementById('sight-' + which).textContent = v.toFixed(1).replace('.', ',') + '°';
-        document.getElementById('wheel-' + which).style.backgroundPositionX = v / SIGHT_STEP * WHEEL_PX + 'px';
-        document.getElementById('drum-' + which).innerHTML = drumHTML(v, which === 'az');
-        return v;
+        const v = parseFloat(document.getElementById(t + '-' + which).value) || 0, mil = which === 'az' && isMil();
+        document.getElementById('sight-' + which).textContent = mil ? Math.round(v) + ' mil' : v.toFixed(1).replace('.', ',') + '°';
+        document.getElementById('wheel-' + which).style.backgroundPositionX = v / sightStep(which) * WHEEL_PX + 'px';
+        const drum = document.getElementById('drum-' + which);
+        drum.classList.toggle('mil', mil);
+        drum.innerHTML = drumHTML(v, which === 'az' ? (mil ? 6400 : 360) : 0, mil ? 100 : 5);
+        return mil ? v / MIL : v;
     });
     // Paysage dessiné dans la lentille : il défile avec l'azimut et descend un peu quand la hausse monte (45° = posé en bas)
     document.getElementById('lens-land').style.backgroundPosition = -az * 6 + 'px calc(100% + ' + Math.round((el - 45) * 0.4) + 'px)';
 }
-/* Tambour gradué : la valeur réglée passe devant le repère du milieu (20° sur la hauteur) */
-function drumHTML(v, wraps) {
-    const base = Math.floor(v / 5) * 5;
-    let s = '<i style="top:' + ((v % 1) * 5 - 10).toFixed(1) + '%"></i>';
+/* Tambour gradué : la valeur réglée passe devant le repère du milieu. Un nombre tous les `step` ; `turn` = tour complet, 0 pour la hausse. */
+function drumHTML(v, turn, step) {
+    const base = Math.floor(v / step) * step, u = step / 5;
+    let s = '<i style="top:' + (((v / u) % 1) * 5 - 10).toFixed(1) + '%"></i>';
     for (let k = -2; k <= 3; k++) {
-        const n = base + 5 * k;
-        if (wraps || (n >= 0 && n <= 90)) s += '<b style="top:' + (50 - (n - v) * 5).toFixed(1) + '%">' + (wraps ? (n + 360) % 360 : n) + '</b>';
+        const n = base + step * k;
+        if (turn || (n >= 0 && n <= 90)) s += '<b style="top:' + (50 - (n - v) / u * 5).toFixed(1) + '%">' + (turn ? (n + turn) % turn : n) + '</b>';
     }
     return s;
 }
@@ -638,13 +652,13 @@ document.querySelectorAll('#sight .wheel').forEach(el => {
     el.addEventListener('pointermove', e => {
         if (x === null) return;
         const n = Math.trunc((e.clientX - x) / WHEEL_PX);
-        if (n) { x += n * WHEEL_PX; turnSight(el.dataset.aim, n * SIGHT_STEP); }
+        if (n) { x += n * WHEEL_PX; turnSight(el.dataset.aim, n * sightStep(el.dataset.aim)); }
     });
     ['pointerup', 'pointercancel'].forEach(name => el.addEventListener(name, () => { x = null; }));
     el.addEventListener('keydown', e => {
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
         e.preventDefault();
-        turnSight(el.dataset.aim, e.key === 'ArrowRight' ? SIGHT_STEP : -SIGHT_STEP);
+        turnSight(el.dataset.aim, (e.key === 'ArrowRight' ? 1 : -1) * sightStep(el.dataset.aim));
     });
 });
 
@@ -682,24 +696,56 @@ function drawGrid() {
     if (!map) return;
     gridLayer.clearLayers();
     if (!gridOn || !allowed('toolGrid')) return;
-    const { k, unit, digits } = gridSteps(map.getZoom()), wide = map.getBounds().pad(0.5), size = map.getSize();
-    const lines = (from, to, draw) => { for (let i = Math.ceil(from * unit / k); i <= to * unit / k; i++) draw(i * k / unit); };
-    const line = (a, b) => L.polyline([a, b], { color: '#ffd24d', weight: 1, opacity: 0.5, interactive: false, pane: 'gridPane' }).addTo(gridLayer);
-    const label = (point, cls, v, sign) => L.marker(map.containerPointToLatLng(point), {
-        icon: L.divIcon({ className: 'grid-lbl ' + cls, iconSize: null, html: '<span>' + Math.abs(v).toFixed(digits) + '°' + sign + '</span>' }),
+    const wide = map.getBounds().pad(0.5), size = map.getSize();
+    const line = points => L.polyline(points, { color: '#ffd24d', weight: 1, opacity: 0.5, interactive: false, pane: 'gridPane' }).addTo(gridLayer);
+    const text = (point, cls, html) => L.marker(map.containerPointToLatLng(point), {
+        icon: L.divIcon({ className: 'grid-lbl ' + cls, iconSize: null, html: '<span>' + html + '</span>' }),
         interactive: false, keyboard: false, pane: 'gridPane'
     }).addTo(gridLayer);
+    if (units.coord !== 'dd') return drawMetricGrid(wide, size, line, text);
+    const { k, unit, digits } = gridSteps(map.getZoom());
+    const lines = (from, to, draw) => { for (let i = Math.ceil(from * unit / k); i <= to * unit / k; i++) draw(i * k / unit); };
+    const label = (point, cls, v, sign) => text(point, cls, Math.abs(v).toFixed(digits) + '°' + sign);
     lines(wide.getWest(), wide.getEast(), v => {
-        line([wide.getSouth(), v], [wide.getNorth(), v]);
+        line([[wide.getSouth(), v], [wide.getNorth(), v]]);
         label([map.latLngToContainerPoint([wide.getSouth(), v]).x, size.y - 20], 'lng', v, v < 0 ? 'O' : 'E');
     });
     lines(wide.getSouth(), wide.getNorth(), v => {
-        line([v, wide.getWest()], [v, wide.getEast()]);
+        line([[v, wide.getWest()], [v, wide.getEast()]]);
         const y = map.latLngToContainerPoint([v, wide.getWest()]).y;
         if (y < size.y - 50) label([4, y], 'lat', v, v < 0 ? 'S' : 'N');   // pas sous les numéros du bas
     });
 }
 if (map) map.on('moveend', drawGrid);
+
+/* Grille MGRS / UTM : pas rond (1, 2 ou 5) d'au moins 90 px, à partir du zoom 9. En MGRS, les chiffres sont ceux du carré
+   de 100 km, rappelé en haut de l'écran.
+   shortcut: une seule zone UTM, celle du centre de la vue. */
+function drawMetricGrid(wide, size, line, text) {
+    const c = map.getCenter(), zoom = map.getZoom();
+    if (zoom < 9 || c.lat < -80 || c.lat > 84) return;
+    const min = 90 * mPerPx(c.lat, zoom), base = Math.pow(10, Math.floor(Math.log10(min)));
+    const step = [1, 2, 5, 10].map(k => k * base).find(s => s >= min);
+    const zone = utmZone(c.lng), south = c.lat < 0, utm = p => toUtm(p.lat, p.lng, zone);
+    const corners = [[wide.getSouth(), wide.getWest()], [wide.getSouth(), wide.getEast()], [wide.getNorth(), wide.getWest()], [wide.getNorth(), wide.getEast()]]
+        .map(p => toUtm(p[0], p[1], zone));
+    const e0 = Math.min(...corners.map(u => u.e)), e1 = Math.max(...corners.map(u => u.e));
+    const n0 = Math.min(...corners.map(u => u.n)), n1 = Math.max(...corners.map(u => u.n));
+    const at = (e, n) => { const p = fromUtm(zone, south, e, n); return [p.lat, p.lng]; };
+    const digits = step >= 1000 ? 2 : step >= 100 ? 3 : 4;
+    const name = v => units.coord === 'utm' ? Math.round(v) : String(Math.floor(v % 1e5 / Math.pow(10, 5 - digits))).padStart(digits, '0');
+    const bottom = utm(map.containerPointToLatLng([size.x / 2, size.y - 20])).n, left = utm(map.containerPointToLatLng([4, size.y / 2])).e;
+    for (let e = Math.ceil(e0 / step) * step; e <= e1; e += step) {
+        line([at(e, n0), at(e, (n0 + n1) / 2), at(e, n1)]);
+        text([map.latLngToContainerPoint(at(e, bottom)).x, size.y - 20], 'lng', name(e));
+    }
+    for (let n = Math.ceil(n0 / step) * step; n <= n1; n += step) {
+        line([at(e0, n), at((e0 + e1) / 2, n), at(e1, n)]);
+        const y = map.latLngToContainerPoint(at(left, n)).y;
+        if (y < size.y - 50) text([4, y], 'lat', name(n));
+    }
+    text([size.x / 2, 6], 'sq', utmGrid(zone, c.lat) + (units.coord === 'mgrs' ? ' ' + mgrsSquare(utm(c)) : ''));
+}
 
 function toggleGrid(on) {
     gridOn = on;
@@ -771,6 +817,7 @@ function openWheel(at, x, y) {
     const items = [];
     if (allowed('toolProtractor')) items.push(['protractor', 'ruler', toolMarker ? 'Retirer' : 'Rapporteur']);
     if (allowed('toolDraw')) items.push(['line', 'line', 'Trait'], ['clear', 'trash', 'Effacer']);
+    if (allowed('toolGrid')) items.push(['coord', 'pin', 'Position']);
     if (!items.length || dm || isBlind()) return;
     endPick();
     wheelAt = at;
@@ -795,6 +842,7 @@ function wheelPick(what) {
     if (what === 'protractor') toggleProtractor(wheelAt);
     if (what === 'line') drawLine();
     if (what === 'clear') clearDraw();
+    if (what === 'coord') copyText(fmtLatLng(wheelAt), fmtLatLng(wheelAt) + ' — copié');
 }
 
 /* Un trait : deux points touchés sur la carte, qui reste déplaçable entre les deux */
@@ -842,7 +890,7 @@ function computeAim(t) {
     const s = shells[+document.getElementById(t + '-shell').value];
     if (!m || !s) return null;
     const v0 = parseFloat(m.v0);
-    const az = parseFloat(document.getElementById(t + '-az').value);
+    const az = azDeg(parseFloat(document.getElementById(t + '-az').value));
     const el = parseFloat(document.getElementById(t + '-el').value);
     if (!(v0 > 0) || isNaN(az) || isNaN(el) || el <= 0 || el >= 90) return null;
 
@@ -979,6 +1027,42 @@ function renderTeamMarker(t) {
     teams[t].marker = L.marker([pos.lat, pos.lng], { icon: icon, pane: 'superPane', interactive: false }).addTo(map);
 }
 
+/* Degrés décimaux : latitude et longitude se copient séparément ; MGRS et UTM en un seul bloc */
+function showImpact(t) {
+    const p = teams[t].lastShot && teams[t].lastShot.imp;
+    if (!p) return;
+    const dd = units.coord === 'dd';
+    document.getElementById(t + '-imp-lat').innerText = dd ? p.lat.toFixed(5) : fmtLatLng(p);
+    document.getElementById(t + '-imp-lng').innerText = dd ? p.lng.toFixed(5) : '';
+}
+
+/* Choix d'unité, gardé sur ce téléphone. Les champs azimut sont convertis. */
+function setUnit(kind, value) {
+    if (units[kind] !== value) {
+        const fields = ['blue', 'red'].map(t => document.getElementById(t + '-az'));
+        const degrees = fields.map(f => azDeg(parseFloat(f.value)));
+        units[kind] = value;
+        if (kind === 'az') fields.forEach((f, i) => { f.max = isMil() ? 6400 : 360; f.step = isMil() ? 1 : 0.5; if (!isNaN(degrees[i])) f.value = azShow(degrees[i]); });
+        try { localStorage.setItem('bsm-' + kind, value); } catch (e) {}
+    }
+    document.getElementById('unit-' + kind).value = value;
+    if (kind === 'az') {
+        document.querySelectorAll('.az-u').forEach(el => { el.textContent = isMil() ? 'mil' : '°'; });
+        document.querySelectorAll('.az-big').forEach(el => { el.textContent = (el.dataset.dir < 0 ? '−' : '+') + (isMil() ? 100 : 10); });
+        showSight();
+    } else {
+        ['blue', 'red'].forEach(t => { updatePosDisplay(t); showImpact(t); });
+        if (isOrganizer()) listObjectives(Date.now());
+        drawGrid();
+    }
+}
+function initUnits() {
+    let az = 'deg', coord = 'dd';
+    try { az = localStorage.getItem('bsm-az') || az; coord = localStorage.getItem('bsm-coord') || coord; } catch (e) {}
+    setUnit('az', az === 'mil' ? 'mil' : 'deg');
+    setUnit('coord', coord === 'mgrs' || coord === 'utm' ? coord : 'dd');
+}
+
 function updatePosDisplay(t) {
     const el = document.getElementById(t + '-pos-display');
     if (el) el.innerText = fmtLatLng(teams[t].pos);
@@ -1056,7 +1140,7 @@ function fire(t) {
     const s = shells[+document.getElementById(t + '-shell').value];
     if (!m || !s) return toast("Sélectionnez un mortier et un obus", "warn");
     const v0 = parseFloat(m.v0);
-    const az = parseFloat(document.getElementById(t + '-az').value);
+    const az = azDeg(parseFloat(document.getElementById(t + '-az').value));
     const el = parseFloat(document.getElementById(t + '-el').value);
     if (!(v0 > 0) || isNaN(az) || isNaN(el) || el <= 0 || el >= 90) {
         return toast("Paramètres invalides (hausse entre 1 et 89°)", "err");
@@ -1106,8 +1190,8 @@ function fire(t) {
     };
 
     // Résultats affichés
-    document.getElementById(t + '-imp-lat').innerText = imp.lat.toFixed(5);
-    document.getElementById(t + '-imp-lng').innerText = imp.lng.toFixed(5);
+    teams[t].lastShot.imp = { lat: imp.lat, lng: imp.lng };
+    showImpact(t);
     document.getElementById(t + '-res-dist').innerText = Math.round(fd) + " m";
     document.getElementById(t + '-res-time').innerText = time.toFixed(1) + " s";
     const gl = document.getElementById(t + '-gps');
@@ -2069,7 +2153,7 @@ function openAnalysis(t) {
     const cells = [
         ["Mortier", d.mortar], ["Obus", d.shell],
         ["Distance", Math.round(d.dist) + " m"], ["Apogée", Math.round(d.hMax) + " m"],
-        ["Temps de vol", d.time.toFixed(1) + " s"], ["Azimut", d.az + "°"], ["Hausse", d.el + "°"]
+        ["Temps de vol", d.time.toFixed(1) + " s"], ["Azimut", fmtAz(d.az)], ["Hausse", d.el + "°"]
     ];
     if (allowed('showWind')) cells.push(["Dérive vent", Math.round(d.drift) + " m"]);
     document.getElementById('data-text-content').innerHTML = cells.map(c =>
@@ -2254,6 +2338,8 @@ function updateTool(val, type) {
     const el = document.getElementById('tool-img');
     if (el) el.style.transform = 'rotate(' + val + 'deg)';
 }
+
+initUnits();
 
 /* ═══════════════ PWA ═══════════════ */
 

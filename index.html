@@ -66,7 +66,7 @@
                 <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
-            <div class="lobby-footer">B.S.M. v59</div>
+            <div class="lobby-footer">B.S.M. v60</div>
         </div>
     </div>
 
@@ -112,7 +112,7 @@
                     <div class="data-line">Pos : <span id="blue-pos-display" class="mono">--</span></div>
                 </div>
                 <div class="section aim-grid">
-                    <div><label for="blue-az">Azimut (°)</label><input type="number" id="blue-az" value="0" min="0" max="360" step="0.5" class="input-blue"></div>
+                    <div><label for="blue-az"><span>Azimut (<span class="az-u">°</span>)</span></label><input type="number" id="blue-az" value="0" min="0" max="360" step="0.5" class="input-blue"></div>
                     <div><label for="blue-el">Hausse (°)</label><input type="number" id="blue-el" value="45" min="10" max="89" step="0.5" class="input-blue"></div>
                 </div>
                 <button class="fire-btn fire-btn-blue" id="blue-fire" data-ico="boom" onclick="fire('blue')"><span id="blue-fire-lbl">Feu</span></button>
@@ -136,7 +136,7 @@
                     <div class="data-line">Pos : <span id="red-pos-display" class="mono">--</span></div>
                 </div>
                 <div class="section aim-grid">
-                    <div><label for="red-az">Azimut (°)</label><input type="number" id="red-az" value="180" min="0" max="360" step="0.5" class="input-red"></div>
+                    <div><label for="red-az"><span>Azimut (<span class="az-u">°</span>)</span></label><input type="number" id="red-az" value="180" min="0" max="360" step="0.5" class="input-red"></div>
                     <div><label for="red-el">Hausse (°)</label><input type="number" id="red-el" value="45" min="10" max="89" step="0.5" class="input-red"></div>
                 </div>
                 <button class="fire-btn fire-btn-red" id="red-fire" data-ico="boom" onclick="fire('red')"><span id="red-fire-lbl">Feu</span></button>
@@ -161,11 +161,11 @@
             <div class="wheel-box">
                 <div class="wheel-head"><span>Azimut</span><output id="sight-az">--</output></div>
                 <div class="wheel-row">
-                    <button type="button" class="action-btn" onclick="turnSight('az', -10)">−10</button>
-                    <button type="button" class="action-btn" onclick="turnSight('az', -0.5)" aria-label="Azimut moins 0,5 degré">−</button>
+                    <button type="button" class="action-btn az-big" data-dir="-1" onclick="azButton(-1, true)">−10</button>
+                    <button type="button" class="action-btn" onclick="azButton(-1)" aria-label="Azimut moins">−</button>
                     <div id="wheel-az" class="wheel" data-aim="az" tabindex="0" aria-label="Molette : azimut"></div>
-                    <button type="button" class="action-btn" onclick="turnSight('az', 0.5)" aria-label="Azimut plus 0,5 degré">+</button>
-                    <button type="button" class="action-btn" onclick="turnSight('az', 10)">+10</button>
+                    <button type="button" class="action-btn" onclick="azButton(1)" aria-label="Azimut plus">+</button>
+                    <button type="button" class="action-btn az-big" data-dir="1" onclick="azButton(1, true)">+10</button>
                 </div>
             </div>
             <div class="wheel-box">
@@ -211,9 +211,16 @@
             <div class="section-title" data-ico="sound">Audio</div>
             <label class="check-row"><input type="checkbox" id="enable-sound" checked onchange="toggleSound(this.checked)"> Effets sonores (départ, sifflement, impact)</label>
         </div>
+        <div class="section">
+            <div class="section-title" data-ico="compass">Unités</div>
+            <label for="unit-az">Azimut</label>
+            <select id="unit-az" onchange="setUnit('az', this.value)"><option value="deg">Degrés</option><option value="mil">Millièmes (6400 par tour)</option></select>
+            <label for="unit-coord">Coordonnées</label>
+            <select id="unit-coord" onchange="setUnit('coord', this.value)"><option value="dd">Degrés décimaux</option><option value="mgrs">MGRS</option><option value="utm">UTM</option></select>
+        </div>
         <div class="section map-only" data-kit="toolGrid">
             <div class="section-title" data-ico="grid">Carte</div>
-            <label class="check-row"><input type="checkbox" id="enable-grid" checked onchange="toggleGrid(this.checked)"> Grille latitude / longitude (degrés décimaux)</label>
+            <label class="check-row"><input type="checkbox" id="enable-grid" checked onchange="toggleGrid(this.checked)"> Grille de coordonnées</label>
         </div>
         <div class="section orga-only">
             <div class="section-title" data-ico="fire">Objectifs</div>
@@ -350,7 +357,7 @@
             <label class="check-row"><input type="checkbox" id="set-toolDraw" checked onchange="updateSettings('toolDraw', this.checked)"> Dessin tactique</label>
             <label class="check-row"><input type="checkbox" id="set-toolTables" checked onchange="updateSettings('toolTables', this.checked)"> Tables de tir</label>
             <label class="check-row"><input type="checkbox" id="set-toolOverlay" checked onchange="updateSettings('toolOverlay', this.checked)"> Fond de carte (overlay)</label>
-            <label class="check-row"><input type="checkbox" id="set-toolGrid" checked onchange="updateSettings('toolGrid', this.checked)"> Grille latitude / longitude</label>
+            <label class="check-row"><input type="checkbox" id="set-toolGrid" checked onchange="updateSettings('toolGrid', this.checked)"> Grille de coordonnées</label>
             <p class="hint">Un outil décoché disparaît chez les équipes bleue et rouge. Les organisateurs gardent tout. Sans Kestrel ni vent affiché, une équipe ne peut plus connaître le vent.</p>
         </div>
         <div class="section">
@@ -477,7 +484,9 @@
                     <li><b>Tir :</b> la pièce de votre équipe. <b>Matériel :</b> les Kestrel 5700 et 4500. <b>Outils :</b> son, grille, overlay, rapporteur, dessin, tables. L'admin peut en retirer aux équipes.</li>
                     <li><b>Équipe :</b> les joueurs connectés et les codes. <b>Journal</b> et <b>Réglages</b> : administrateur seulement.</li>
                     <li><b>En bas :</b> choix de la carte (Satellite ou Topo) et zoom.</li>
-                    <li data-kit="toolGrid"><b>Grille :</b> latitudes à gauche, longitudes en bas, en degrés décimaux. Elle se masque dans Outils.</li>
+                    <li data-kit="toolGrid"><b>Grille :</b> numéros à gauche et en bas, en degrés décimaux, MGRS ou UTM. Elle se masque dans Outils.</li>
+                    <li><b>Unités :</b> dans Outils, l'azimut en degrés ou en millièmes (6400 par tour), les coordonnées en degrés décimaux, MGRS ou UTM.</li>
+                    <li data-kit="toolGrid"><b>Position d'un point :</b> appui long sur la carte, « Position » : ses coordonnées s'affichent et se copient.</li>
                 </ul>
             </details>
             <details>

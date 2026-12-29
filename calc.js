@@ -91,4 +91,54 @@ function atmos(t, rh, p, ws, wd, heading, refAlt, refBaro) {
     };
 }
 
-if (typeof module !== 'undefined') module.exports = { flight, solveShot, atmos, liveWind };
+/* Coordonnées UTM et MGRS (WGS84), série reprise de BSE MapLink (web/src/tools/coords.ts).
+   shortcut: sans les zones particulières de Norvège et du Svalbard. */
+const UTM_A = 6378137, UTM_E2 = 0.0066943799901413165, UTM_EP2 = UTM_E2 / (1 - UTM_E2), UTM_K0 = 0.9996;
+
+function utmZone(lng) { return Math.min(60, Math.max(1, Math.floor((lng + 180) / 6) + 1)); }
+
+/* `zone` peut être imposée, pour tracer une grille au bord d'une zone */
+function toUtm(lat, lng, zone) {
+    zone = zone || utmZone(lng);
+    const e2 = UTM_E2, e4 = e2 * e2, e6 = e4 * e2, rad = Math.PI / 180, phi = lat * rad;
+    const n = UTM_A / Math.sqrt(1 - e2 * Math.pow(Math.sin(phi), 2)), t = Math.pow(Math.tan(phi), 2), c = UTM_EP2 * Math.pow(Math.cos(phi), 2);
+    const A = Math.cos(phi) * (lng - (zone * 6 - 183)) * rad;
+    const m = UTM_A * ((1 - e2 / 4 - 3 * e4 / 64 - 5 * e6 / 256) * phi - (3 * e2 / 8 + 3 * e4 / 32 + 45 * e6 / 1024) * Math.sin(2 * phi) +
+        (15 * e4 / 256 + 45 * e6 / 1024) * Math.sin(4 * phi) - 35 * e6 / 3072 * Math.sin(6 * phi));
+    const e = UTM_K0 * n * (A + (1 - t + c) * Math.pow(A, 3) / 6 + (5 - 18 * t + t * t + 72 * c - 58 * UTM_EP2) * Math.pow(A, 5) / 120) + 500000;
+    const north = UTM_K0 * (m + n * Math.tan(phi) * (A * A / 2 + (5 - t + 9 * c + 4 * c * c) * Math.pow(A, 4) / 24 + (61 - 58 * t + t * t + 600 * c - 330 * UTM_EP2) * Math.pow(A, 6) / 720));
+    return { zone: zone, e: e, n: lat < 0 ? north + 1e7 : north };
+}
+
+function fromUtm(zone, south, easting, northing) {
+    const e2 = UTM_E2, rad = Math.PI / 180, x = easting - 500000, y = south ? northing - 1e7 : northing;
+    const mu = y / UTM_K0 / (UTM_A * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 * e2 * e2 / 256));
+    const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+    const p = mu + (3 * e1 / 2 - 27 * Math.pow(e1, 3) / 32) * Math.sin(2 * mu) + (21 * e1 * e1 / 16 - 55 * Math.pow(e1, 4) / 32) * Math.sin(4 * mu) +
+        151 * Math.pow(e1, 3) / 96 * Math.sin(6 * mu) + 1097 * Math.pow(e1, 4) / 512 * Math.sin(8 * mu);
+    const n = UTM_A / Math.sqrt(1 - e2 * Math.pow(Math.sin(p), 2)), t = Math.pow(Math.tan(p), 2), c = UTM_EP2 * Math.pow(Math.cos(p), 2);
+    const r = UTM_A * (1 - e2) / Math.pow(1 - e2 * Math.pow(Math.sin(p), 2), 1.5), d = x / (n * UTM_K0);
+    const lat = p - n * Math.tan(p) / r * (d * d / 2 - (5 + 3 * t + 10 * c - 4 * c * c - 9 * UTM_EP2) * Math.pow(d, 4) / 24 + (61 + 90 * t + 298 * c + 45 * t * t - 252 * UTM_EP2 - 3 * c * c) * Math.pow(d, 6) / 720);
+    const lng = (d - (1 + 2 * t + c) * Math.pow(d, 3) / 6 + (5 - 2 * c + 28 * t - 3 * c * c + 8 * UTM_EP2 + 24 * t * t) * Math.pow(d, 5) / 120) / Math.cos(p);
+    return { lat: lat / rad, lng: zone * 6 - 183 + lng / rad };
+}
+
+/* Zone et bande : « 31T » */
+function utmGrid(zone, lat) { return zone + 'CDEFGHJKLMNPQRSTUVWXX'[Math.min(20, Math.max(0, Math.floor((lat + 80) / 8)))]; }
+
+/* Les deux lettres du carré de 100 km */
+function mgrsSquare(u) {
+    return ['ABCDEFGH', 'JKLMNPQR', 'STUVWXYZ'][(u.zone - 1) % 3].charAt(Math.floor(u.e / 1e5) - 1) +
+        'ABCDEFGHJKLMNPQRSTUV'.charAt((Math.floor(u.n / 1e5) + (u.zone % 2 ? 0 : 5)) % 20);
+}
+
+/* format : 'dd' (degrés décimaux), 'mgrs' (au mètre) ou 'utm'. Hors des zones UTM (pôles), degrés décimaux. */
+function formatCoords(lat, lng, format) {
+    if ((format !== 'mgrs' && format !== 'utm') || lat < -80 || lat > 84) return lat.toFixed(5) + ', ' + lng.toFixed(5);
+    const u = toUtm(lat, lng), zone = utmGrid(u.zone, lat);
+    if (format === 'utm') return zone + ' ' + Math.round(u.e) + 'E ' + Math.round(u.n) + 'N';
+    const metres = v => String(Math.floor(v % 1e5)).padStart(5, '0');
+    return zone + ' ' + mgrsSquare(u) + ' ' + metres(u.e) + ' ' + metres(u.n);
+}
+
+if (typeof module !== 'undefined') module.exports = { flight, solveShot, atmos, liveWind, toUtm, fromUtm, formatCoords };

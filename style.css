@@ -546,6 +546,7 @@ body.sight-on .aim-grid { display: none; }
 .drum.mil { font-size: 2.9cqw; }
 .drum.mil i { width: 10%; }
 .drum.mil b { left: 8%; }
+.drum-el.mil b { left: 0; right: 8%; }
 .drum::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--gold); }
 /* Bulle du niveau horizontal */
 .sight-level { position: absolute; left: 40.2%; width: 20.8%; top: 63.8%; height: 2.7%; overflow: hidden; border-radius: 45% / 50%; background: linear-gradient(#85743a, #e3d998 48%, #9d8c47); }

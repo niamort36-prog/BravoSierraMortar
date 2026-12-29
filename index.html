@@ -66,7 +66,7 @@
                 <button class="btn" data-ico="back" onclick="resetLobby()">Retour</button>
             </div>
 
-            <div class="lobby-footer">B.S.M. v60</div>
+            <div class="lobby-footer">B.S.M. v61</div>
         </div>
     </div>
 
@@ -113,7 +113,7 @@
                 </div>
                 <div class="section aim-grid">
                     <div><label for="blue-az"><span>Azimut (<span class="az-u">°</span>)</span></label><input type="number" id="blue-az" value="0" min="0" max="360" step="0.5" class="input-blue"></div>
-                    <div><label for="blue-el">Hausse (°)</label><input type="number" id="blue-el" value="45" min="10" max="89" step="0.5" class="input-blue"></div>
+                    <div><label for="blue-el"><span>Hausse (<span class="az-u">°</span>)</span></label><input type="number" id="blue-el" value="45" min="10" max="89" step="0.5" class="input-blue"></div>
                 </div>
                 <button class="fire-btn fire-btn-blue" id="blue-fire" data-ico="boom" onclick="fire('blue')"><span id="blue-fire-lbl">Feu</span></button>
                 <div id="blue-ammo" class="data-line ammo-line"></div>
@@ -137,7 +137,7 @@
                 </div>
                 <div class="section aim-grid">
                     <div><label for="red-az"><span>Azimut (<span class="az-u">°</span>)</span></label><input type="number" id="red-az" value="180" min="0" max="360" step="0.5" class="input-red"></div>
-                    <div><label for="red-el">Hausse (°)</label><input type="number" id="red-el" value="45" min="10" max="89" step="0.5" class="input-red"></div>
+                    <div><label for="red-el"><span>Hausse (<span class="az-u">°</span>)</span></label><input type="number" id="red-el" value="45" min="10" max="89" step="0.5" class="input-red"></div>
                 </div>
                 <button class="fire-btn fire-btn-red" id="red-fire" data-ico="boom" onclick="fire('red')"><span id="red-fire-lbl">Feu</span></button>
                 <div id="red-ammo" class="data-line ammo-line"></div>
@@ -161,21 +161,21 @@
             <div class="wheel-box">
                 <div class="wheel-head"><span>Azimut</span><output id="sight-az">--</output></div>
                 <div class="wheel-row">
-                    <button type="button" class="action-btn az-big" data-dir="-1" onclick="azButton(-1, true)">−10</button>
-                    <button type="button" class="action-btn" onclick="azButton(-1)" aria-label="Azimut moins">−</button>
+                    <button type="button" class="action-btn az-big" data-dir="-1" data-deg="10" onclick="angleButton('az', -1, true)">−10</button>
+                    <button type="button" class="action-btn" onclick="angleButton('az', -1)" aria-label="Azimut moins">−</button>
                     <div id="wheel-az" class="wheel" data-aim="az" tabindex="0" aria-label="Molette : azimut"></div>
-                    <button type="button" class="action-btn" onclick="azButton(1)" aria-label="Azimut plus">+</button>
-                    <button type="button" class="action-btn az-big" data-dir="1" onclick="azButton(1, true)">+10</button>
+                    <button type="button" class="action-btn" onclick="angleButton('az', 1)" aria-label="Azimut plus">+</button>
+                    <button type="button" class="action-btn az-big" data-dir="1" data-deg="10" onclick="angleButton('az', 1, true)">+10</button>
                 </div>
             </div>
             <div class="wheel-box">
                 <div class="wheel-head"><span>Hausse</span><output id="sight-el">--</output></div>
                 <div class="wheel-row">
-                    <button type="button" class="action-btn" onclick="turnSight('el', -5)">−5</button>
-                    <button type="button" class="action-btn" onclick="turnSight('el', -0.5)" aria-label="Hausse moins 0,5 degré">−</button>
+                    <button type="button" class="action-btn az-big" data-dir="-1" data-deg="5" onclick="angleButton('el', -1, true)">−5</button>
+                    <button type="button" class="action-btn" onclick="angleButton('el', -1)" aria-label="Hausse moins">−</button>
                     <div id="wheel-el" class="wheel" data-aim="el" tabindex="0" aria-label="Molette : hausse"></div>
-                    <button type="button" class="action-btn" onclick="turnSight('el', 0.5)" aria-label="Hausse plus 0,5 degré">+</button>
-                    <button type="button" class="action-btn" onclick="turnSight('el', 5)">+5</button>
+                    <button type="button" class="action-btn" onclick="angleButton('el', 1)" aria-label="Hausse plus">+</button>
+                    <button type="button" class="action-btn az-big" data-dir="1" data-deg="5" onclick="angleButton('el', 1, true)">+5</button>
                 </div>
             </div>
         </details>
@@ -213,7 +213,7 @@
         </div>
         <div class="section">
             <div class="section-title" data-ico="compass">Unités</div>
-            <label for="unit-az">Azimut</label>
+            <label for="unit-az">Angles (azimut et hausse)</label>
             <select id="unit-az" onchange="setUnit('az', this.value)"><option value="deg">Degrés</option><option value="mil">Millièmes (6400 par tour)</option></select>
             <label for="unit-coord">Coordonnées</label>
             <select id="unit-coord" onchange="setUnit('coord', this.value)"><option value="dd">Degrés décimaux</option><option value="mgrs">MGRS</option><option value="utm">UTM</option></select>
@@ -446,6 +446,8 @@
     <div id="range-table-modal" class="draggable-panel">
         <div class="panel-header" id="header-rt"><span class="ph-title">Table de tir</span><button class="close-btn" data-ico="close" onclick="closePanel('range-table-modal')" aria-label="Fermer"></button></div>
         <div class="panel-body">
+            <label for="rt-angle">Angles</label>
+            <select id="rt-angle" onchange="setUnit('az', this.value)"><option value="deg">Degrés</option><option value="mil">Millièmes (6400 par tour)</option></select>
             <button class="action-btn" onclick="printTable()">Imprimer</button>
             <div id="rt-sheet">
                 <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l2 6 5-4-2.500 6 6.500 1-6 3 4.500 5-6-2-.5 7-3-6-4 5 .5-6.500L2 17l4-5-5-3 6-.5L5 3l5 4z"/></svg> <span id="rt-title"></span></h2>
@@ -453,7 +455,7 @@
                     <thead>
                         <tr class="rt-disp"><th colspan="3">Dispersion</th><th colspan="2" id="rt-disp"></th></tr>
                         <tr><th><span class="rt-vert">Portée</span></th><th><span class="rt-vert">Hausse</span></th><th>Durée<br>de<br>vol</th><th>Écart<br>de hausse<br>par 100 m</th><th>Écart<br>de durée<br>par 100 m</th></tr>
-                        <tr class="rt-unit"><th>m</th><th>deg</th><th>sec</th><th>deg</th><th>sec</th></tr>
+                        <tr class="rt-unit"><th>m</th><th id="rt-u-hausse">deg</th><th>sec</th><th id="rt-u-ecart">deg</th><th>sec</th></tr>
                     </thead>
                     <tbody id="rt-body"></tbody>
                 </table>
@@ -485,7 +487,7 @@
                     <li><b>Équipe :</b> les joueurs connectés et les codes. <b>Journal</b> et <b>Réglages</b> : administrateur seulement.</li>
                     <li><b>En bas :</b> choix de la carte (Satellite ou Topo) et zoom.</li>
                     <li data-kit="toolGrid"><b>Grille :</b> numéros à gauche et en bas, en degrés décimaux, MGRS ou UTM. Elle se masque dans Outils.</li>
-                    <li><b>Unités :</b> dans Outils, l'azimut en degrés ou en millièmes (6400 par tour), les coordonnées en degrés décimaux, MGRS ou UTM.</li>
+                    <li><b>Unités :</b> dans Outils, les angles (azimut et hausse) en degrés ou en millièmes (6400 par tour), les coordonnées en degrés décimaux, MGRS ou UTM. La table de tir a le même choix d'angles.</li>
                     <li data-kit="toolGrid"><b>Position d'un point :</b> appui long sur la carte, « Position » : ses coordonnées s'affichent et se copient.</li>
                 </ul>
             </details>

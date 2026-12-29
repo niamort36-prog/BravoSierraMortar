@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════
-   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v60)
+   B.S.M. — Bravo Sierra Mortar · Logique de jeu (v61)
    ════════════════════════════════════════════════════════════ */
 
 /* ─────────── État global ─────────── */
@@ -49,8 +49,8 @@ const TEAM_ICON  = { blue: { url: 'image_7.png', size: [38, 26] }, red: { url: '
 function teamColor(t) { return t === 'blue' ? '#4da3ff' : '#ff4d4d'; }
 function isMobile() { return window.innerWidth <= 768; }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-/* Unités de ce téléphone : azimut en degrés ou en millièmes (6400 par tour), coordonnées en degrés décimaux, MGRS ou UTM.
-   Partout ailleurs (tirs, base, partage) l'azimut reste en degrés. */
+/* Unités de ce téléphone : angles (azimut et hausse) en degrés ou en millièmes (6400 par tour), coordonnées en degrés décimaux, MGRS ou UTM.
+   Partout ailleurs (tirs, base, partage) les angles restent en degrés. */
 var units = { az: 'deg', coord: 'dd' };
 const MIL = 6400 / 360;
 function isMil() { return units.az === 'mil'; }
@@ -609,15 +609,15 @@ function applyBlind() {
 
 /* Deux molettes réglées à la main : elles écrivent dans les champs azimut et hausse de l'équipe */
 const SIGHT_STEP = 0.5, WHEEL_PX = 8;
-function sightStep(which) { return which === 'az' && isMil() ? 5 : SIGHT_STEP; }   // un cran de molette
-/* Boutons de l'azimut : fin (0,5° ou 1 millième) et gros (10° ou 100 millièmes) */
-function azButton(dir, big) { turnSight('az', dir * (isMil() ? (big ? 100 : 1) : (big ? 10 : 0.5))); }
+function sightStep() { return isMil() ? 5 : SIGHT_STEP; }   // un cran de molette
+/* Boutons : fin (0,5° ou 1 millième) et gros (10° en azimut, 5° en hausse, ou 100 millièmes) */
+function angleButton(which, dir, big) { turnSight(which, dir * (isMil() ? (big ? 100 : 1) : (big ? (which === 'az' ? 10 : 5) : 0.5))); }
 function turnSight(which, delta) {
     const t = myIdentity && myIdentity.role;
     if (t !== 'blue' && t !== 'red') return;
     const field = document.getElementById(t + '-' + which), v = (parseFloat(field.value) || 0) + delta;
     const turn = isMil() ? 6400 : 360;
-    field.value = Math.round((which === 'az' ? ((v % turn) + turn) % turn : Math.min(89, Math.max(10, v))) * 10) / 10;
+    field.value = Math.round((which === 'az' ? ((v % turn) + turn) % turn : Math.min(azShow(89), Math.max(azShow(10), v))) * 10) / 10;
     queueAim(t);
     showSight();
 }
@@ -625,9 +625,9 @@ function showSight() {
     const t = myIdentity && myIdentity.role;
     if (t !== 'blue' && t !== 'red') return;
     const [az, el] = ['az', 'el'].map(which => {
-        const v = parseFloat(document.getElementById(t + '-' + which).value) || 0, mil = which === 'az' && isMil();
+        const v = parseFloat(document.getElementById(t + '-' + which).value) || 0, mil = isMil();
         document.getElementById('sight-' + which).textContent = mil ? Math.round(v) + ' mil' : v.toFixed(1).replace('.', ',') + '°';
-        document.getElementById('wheel-' + which).style.backgroundPositionX = v / sightStep(which) * WHEEL_PX + 'px';
+        document.getElementById('wheel-' + which).style.backgroundPositionX = v / sightStep() * WHEEL_PX + 'px';
         const drum = document.getElementById('drum-' + which);
         drum.classList.toggle('mil', mil);
         drum.innerHTML = drumHTML(v, which === 'az' ? (mil ? 6400 : 360) : 0, mil ? 100 : 5);
@@ -642,7 +642,7 @@ function drumHTML(v, turn, step) {
     let s = '<i style="top:' + (((v / u) % 1) * 5 - 10).toFixed(1) + '%"></i>';
     for (let k = -2; k <= 3; k++) {
         const n = base + step * k;
-        if (turn || (n >= 0 && n <= 90)) s += '<b style="top:' + (50 - (n - v) / u * 5).toFixed(1) + '%">' + (turn ? (n + turn) % turn : n) + '</b>';
+        if (turn || (n >= 0 && n <= (step === 100 ? 1600 : 90))) s += '<b style="top:' + (50 - (n - v) / u * 5).toFixed(1) + '%">' + (turn ? (n + turn) % turn : n) + '</b>';
     }
     return s;
 }
@@ -652,13 +652,13 @@ document.querySelectorAll('#sight .wheel').forEach(el => {
     el.addEventListener('pointermove', e => {
         if (x === null) return;
         const n = Math.trunc((e.clientX - x) / WHEEL_PX);
-        if (n) { x += n * WHEEL_PX; turnSight(el.dataset.aim, n * sightStep(el.dataset.aim)); }
+        if (n) { x += n * WHEEL_PX; turnSight(el.dataset.aim, n * sightStep()); }
     });
     ['pointerup', 'pointercancel'].forEach(name => el.addEventListener(name, () => { x = null; }));
     el.addEventListener('keydown', e => {
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
         e.preventDefault();
-        turnSight(el.dataset.aim, (e.key === 'ArrowRight' ? 1 : -1) * sightStep(el.dataset.aim));
+        turnSight(el.dataset.aim, (e.key === 'ArrowRight' ? 1 : -1) * sightStep());
     });
 });
 
@@ -891,7 +891,7 @@ function computeAim(t) {
     if (!m || !s) return null;
     const v0 = parseFloat(m.v0);
     const az = azDeg(parseFloat(document.getElementById(t + '-az').value));
-    const el = parseFloat(document.getElementById(t + '-el').value);
+    const el = azDeg(parseFloat(document.getElementById(t + '-el').value));
     if (!(v0 > 0) || isNaN(az) || isNaN(el) || el <= 0 || el >= 90) return null;
 
     const weatherOn = document.getElementById('enable-weather').checked;
@@ -1036,20 +1036,26 @@ function showImpact(t) {
     document.getElementById(t + '-imp-lng').innerText = dd ? p.lng.toFixed(5) : '';
 }
 
-/* Choix d'unité, gardé sur ce téléphone. Les champs azimut sont convertis. */
+/* Choix d'unité, gardé sur ce téléphone. Les champs azimut et hausse sont convertis. */
 function setUnit(kind, value) {
     if (units[kind] !== value) {
-        const fields = ['blue', 'red'].map(t => document.getElementById(t + '-az'));
+        const fields = kind === 'az' ? ['blue-az', 'red-az', 'blue-el', 'red-el'].map(id => document.getElementById(id)) : [];
         const degrees = fields.map(f => azDeg(parseFloat(f.value)));
         units[kind] = value;
-        if (kind === 'az') fields.forEach((f, i) => { f.max = isMil() ? 6400 : 360; f.step = isMil() ? 1 : 0.5; if (!isNaN(degrees[i])) f.value = azShow(degrees[i]); });
+        fields.forEach((f, i) => {
+            const elevation = i > 1;
+            f.min = elevation ? azShow(10) : 0; f.max = azShow(elevation ? 89 : 360); f.step = isMil() ? 1 : 0.5;
+            if (!isNaN(degrees[i])) f.value = azShow(degrees[i]);
+        });
         try { localStorage.setItem('bsm-' + kind, value); } catch (e) {}
     }
     document.getElementById('unit-' + kind).value = value;
     if (kind === 'az') {
         document.querySelectorAll('.az-u').forEach(el => { el.textContent = isMil() ? 'mil' : '°'; });
-        document.querySelectorAll('.az-big').forEach(el => { el.textContent = (el.dataset.dir < 0 ? '−' : '+') + (isMil() ? 100 : 10); });
+        document.querySelectorAll('.az-big').forEach(el => { el.textContent = (el.dataset.dir < 0 ? '−' : '+') + (isMil() ? 100 : el.dataset.deg); });
         showSight();
+        document.getElementById('rt-angle').value = value;
+        if (rtTeam) genTable(rtTeam, true);
     } else {
         ['blue', 'red'].forEach(t => { updatePosDisplay(t); showImpact(t); });
         if (isOrganizer()) listObjectives(Date.now());
@@ -1141,7 +1147,7 @@ function fire(t) {
     if (!m || !s) return toast("Sélectionnez un mortier et un obus", "warn");
     const v0 = parseFloat(m.v0);
     const az = azDeg(parseFloat(document.getElementById(t + '-az').value));
-    const el = parseFloat(document.getElementById(t + '-el').value);
+    const el = azDeg(parseFloat(document.getElementById(t + '-el').value));
     if (!(v0 > 0) || isNaN(az) || isNaN(el) || el <= 0 || el >= 90) {
         return toast("Paramètres invalides (hausse entre 1 et 89°)", "err");
     }
@@ -2153,7 +2159,7 @@ function openAnalysis(t) {
     const cells = [
         ["Mortier", d.mortar], ["Obus", d.shell],
         ["Distance", Math.round(d.dist) + " m"], ["Apogée", Math.round(d.hMax) + " m"],
-        ["Temps de vol", d.time.toFixed(1) + " s"], ["Azimut", fmtAz(d.az)], ["Hausse", d.el + "°"]
+        ["Temps de vol", d.time.toFixed(1) + " s"], ["Azimut", fmtAz(d.az)], ["Hausse", fmtAz(d.el)]
     ];
     if (allowed('showWind')) cells.push(["Dérive vent", Math.round(d.drift) + " m"]);
     document.getElementById('data-text-content').innerHTML = cells.map(c =>
@@ -2218,22 +2224,26 @@ function drawCharts(d, t) {
 }
 
 /* Table de tir : une ligne par portée, en angle haut, puis la portée maximale à 45°.
-   43 lignes au plus pour tenir sur une page A4. */
-function genTable(t) {
+   43 lignes au plus pour tenir sur une page A4. Angles dans l'unité choisie. `refresh` : la refaire sans l'ouvrir. */
+var rtTeam = null;
+function genTable(t, refresh) {
     const m = mortars[+document.getElementById(t + '-mortar').value];
     const s = shells[+document.getElementById(t + '-shell').value];
     const v0 = m && parseFloat(m.v0);
     if (!(v0 > 0)) return toast("Sélectionnez un mortier", "warn");
     const at = r => solveShot(v0, 3, r, 0, 0, 0, 15, false);
     const fr = (v, d) => v.toFixed(d).replace('.', ',');
+    const mil = isMil(), angle = deg => mil ? String(Math.round(deg * MIL)) : fr(deg, 2);
+    rtTeam = t;
+    document.getElementById('rt-u-hausse').innerText = document.getElementById('rt-u-ecart').innerText = mil ? 'mil' : 'deg';
     const max = v0 * v0 / BSM_G;
     const step = [5, 10, 25, 50, 100, 200, 250, 500, 1000, 2500].find(n => max / n < 43) || max / 42;
     let rows = '';
     const line = (r, a) => {
         if (!a || a.el > 89) return;   // hausse maximale du panneau de tir
         const b = at(r + 100) || at(r - 100);
-        const dEl = b ? fr(Math.abs(a.el - b.el), 2) : '-', dT = b ? fr(Math.abs(a.time - b.time), 1) : '-';
-        rows += '<tr><td>' + Math.round(r) + '</td><td>' + fr(a.el, 2) + '</td><td>' + fr(a.time, 1) + '</td><td>' + dEl + '</td><td>' + (dT === '0,0' ? '-' : dT) + '</td></tr>';
+        const dEl = b ? angle(Math.abs(a.el - b.el)) : '-', dT = b ? fr(Math.abs(a.time - b.time), 1) : '-';
+        rows += '<tr><td>' + Math.round(r) + '</td><td>' + angle(a.el) + '</td><td>' + fr(a.time, 1) + '</td><td>' + dEl + '</td><td>' + (dT === '0,0' ? '-' : dT) + '</td></tr>';
     };
     for (let r = step; r < max - 0.5; r += step) line(r, at(r));
     line(max, { el: 45, time: flight(v0, 45, 3, 0, 15, false).time });
@@ -2241,7 +2251,7 @@ function genTable(t) {
     document.getElementById('rt-title').innerText = "Données balistiques : " + m.name + (s ? ", obus " + s.name : "");
     document.getElementById('rt-disp').innerText = document.getElementById('enable-dispersion').checked
         ? "± " + fr(1.3 * ((s && parseFloat(s.disp)) || 1), 1) + " % de la portée" : "aucune";   // même règle que computeAim
-    openPanel('range-table-modal');
+    if (!refresh) openPanel('range-table-modal');
 }
 
 /* Imprime la feuille seule (voir @media print dans style.css) */

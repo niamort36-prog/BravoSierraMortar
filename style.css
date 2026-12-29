@@ -103,10 +103,18 @@ button.danger-btn:hover { border-color: var(--danger); background: rgba(255, 77,
 .home-status.online::before { background: var(--ok); }
 .home-status.offline::before { background: var(--danger); }
 
+/* Logo et réseaux de Bravo Sierra Events, comme sur l'accueil de BSE MapLink */
+.home-bse { flex: none; line-height: 0; }
+.home-bse img { height: clamp(80px, 24vw, 128px); width: auto; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .7)); }
+.social-links { display: flex; gap: clamp(2px, 1.5vw, 12px); margin-top: 1.4rem; }
+.social-link { display: block; line-height: 0; padding: 4px; border-radius: 10px; opacity: .85; transition: opacity .15s, transform .1s; }
+.social-link:hover, .social-link:focus-visible { opacity: 1; }
+.social-link:active { transform: scale(.92); }
+.social-ico { width: 36px; height: 36px; display: block; }
+
 .home-panel { position: relative; padding: calc(32vh - 5rem) var(--pad) max(1.5rem, env(safe-area-inset-bottom)); max-width: 34rem; }
 
 .home-brand { display: flex; align-items: flex-end; gap: 1rem; margin-bottom: .8rem; }
-.lobby-logo { height: clamp(72px, 22vw, 118px); width: auto; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .7)); }
 .lobby-title { margin: 0; font: 700 clamp(3rem, 14vw, 5.6rem)/.9 var(--font-nav); letter-spacing: 1px; color: var(--gold); }
 .lobby-sub { margin: 0 0 1rem; font-size: clamp(1.05rem, 3vw, 1.35rem); }
 
@@ -161,7 +169,7 @@ button.danger-btn:hover { border-color: var(--danger); background: rgba(255, 77,
     .home-scene { left: 42vw; bottom: 0; height: auto; clip-path: polygon(14vh 0, 100% 0, 100% 100%, 0 100%); }
     .home-credit { bottom: .8rem; right: 1rem; }
     .home-panel { padding-top: 1.5rem; width: calc(var(--pad) + clamp(19rem, 34vw, 32rem)); max-width: none; padding-right: 0; flex-shrink: 0; }
-    .lobby-logo { height: clamp(64px, 9vw, 120px); }
+    .home-bse img { height: clamp(72px, 9.5vw, 130px); }
     .lobby-title { font-size: clamp(2.8rem, 6.4vw, 6rem); }
 }
 

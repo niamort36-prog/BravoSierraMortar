@@ -1,7 +1,7 @@
 /* B.S.M. — Service worker : cache de l'app shell pour l'installation PWA.
    Incrémenter CACHE_NAME à chaque mise à jour des fichiers de l'appli. */
 
-const CACHE_NAME = 'bsm-v61';
+const CACHE_NAME = 'bsm-v62';
 const APP_SHELL = [
     './',
     './index.html',
@@ -11,6 +11,8 @@ const APP_SHELL = [
     './icons.js',
     './kestrel.js',
     './home-terrain.webp',
+    './bse-logo.png',
+    './bse-logo-gold.png',
     './rapporteur.svg',
     './viseur.webp',
     './papier.webp',
@@ -51,7 +53,6 @@ const APP_SHELL = [
     './app.js',
     './net.js',
     './manifest.webmanifest',
-    './LogoBSM.png',
     './image_7.png',
     './image_8.png',
     './icons/icon-192.png',
